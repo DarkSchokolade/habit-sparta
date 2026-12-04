@@ -1,0 +1,249 @@
+import {
+  makeLogKey,
+  type AppDataSnapshot,
+  type Habit,
+  type HabitColorId,
+  type HabitLogEntry,
+  type HabitSchedule,
+  type HabitTarget,
+  type Weekday,
+} from '../types/habit';
+import { HABIT_COLORS } from '../utils/colors';
+import { getTodayDateKey, isValidDateKey } from '../utils/dates';
+import { clampNonNegativeInt, suggestNumericStep } from '../utils/numbers';
+import type { HabitStorageRepository, ImportValidationResult } from './repository';
+
+export const STORAGE_KEY = 'habit-sparta:v1';
+
+export function createEmptySnapshot(): AppDataSnapshot {
+  return {
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    habits: [],
+    logs: {},
+  };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseColor(value: unknown): HabitColorId {
+  if (typeof value === 'string' && value in HABIT_COLORS) {
+    return value as HabitColorId;
+  }
+  return 'crimson';
+}
+
+function parseSchedule(value: unknown): HabitSchedule | null {
+  if (!isPlainObject(value)) return null;
+  if (value.kind === 'daily') return { kind: 'daily' };
+  if (value.kind === 'custom_days' && Array.isArray(value.days)) {
+    const validDays = Array.from(
+      new Set(
+        value.days.filter(
+          (d): d is Weekday => typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6,
+        ),
+      ),
+    ).sort((a, b) => a - b);
+    if (validDays.length === 0) return null;
+    return { kind: 'custom_days', days: validDays };
+  }
+  return null;
+}
+
+function parseTarget(value: unknown): HabitTarget | null {
+  if (!isPlainObject(value)) return null;
+  if (value.kind === 'boolean') return { kind: 'boolean' };
+  if (value.kind === 'numeric') {
+    const rawTarget = Number(value.target);
+    if (!Number.isFinite(rawTarget) || rawTarget <= 0) return null;
+    const target = Math.max(1, Math.round(rawTarget));
+    const unit =
+      typeof value.unit === 'string' && value.unit.trim().length > 0
+        ? value.unit.trim()
+        : 'units';
+    const rawStep = value.step === undefined ? suggestNumericStep(target) : Number(value.step);
+    const step = Number.isFinite(rawStep) && rawStep >= 1 ? Math.round(rawStep) : 1;
+    return { kind: 'numeric', target, unit, step };
+  }
+  return null;
+}
+
+function parseHabit(raw: unknown, index: number, fallbackDate: string): Habit | null {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.id !== 'string' || raw.id.trim().length === 0) return null;
+  if (typeof raw.name !== 'string' || raw.name.trim().length === 0) return null;
+
+  const schedule = parseSchedule(raw.schedule);
+  const target = parseTarget(raw.target);
+  if (!schedule || !target) return null;
+
+  const createdAt = isValidDateKey(raw.createdAt) ? raw.createdAt : fallbackDate;
+  const order = typeof raw.order === 'number' && Number.isFinite(raw.order) ? raw.order : index;
+  const updatedAt =
+    typeof raw.updatedAt === 'string' && raw.updatedAt.length > 0
+      ? raw.updatedAt
+      : new Date().toISOString();
+
+  return {
+    id: raw.id.trim(),
+    name: raw.name.trim(),
+    icon: typeof raw.icon === 'string' && raw.icon.trim().length > 0 ? raw.icon.trim() : 'flame',
+    color: parseColor(raw.color),
+    schedule,
+    target,
+    createdAt,
+    archived: Boolean(raw.archived),
+    order,
+    updatedAt,
+  };
+}
+
+function validateAndNormalizeSnapshot(raw: unknown): ImportValidationResult {
+  if (!isPlainObject(raw)) {
+    return { ok: false, error: 'Backup file must contain a JSON object.' };
+  }
+  if (raw.schemaVersion !== 1) {
+    return {
+      ok: false,
+      error: `Unsupported backup schema version (${String(raw.schemaVersion ?? 'missing')}).`,
+    };
+  }
+  if (!Array.isArray(raw.habits) || !isPlainObject(raw.logs)) {
+    return { ok: false, error: 'Backup file is missing valid "habits" or "logs" data.' };
+  }
+
+  const today = getTodayDateKey();
+  const habits: Habit[] = [];
+  const seenIds = new Set<string>();
+
+  for (let i = 0; i < raw.habits.length; i++) {
+    const parsed = parseHabit(raw.habits[i], i, today);
+    if (!parsed) {
+      return { ok: false, error: `Invalid habit configuration at index ${i}.` };
+    }
+    if (seenIds.has(parsed.id)) {
+      return { ok: false, error: `Duplicate habit id "${parsed.id}" in backup.` };
+    }
+    seenIds.add(parsed.id);
+    habits.push(parsed);
+  }
+
+  habits.sort((a, b) => a.order - b.order);
+
+  const logs: Record<string, HabitLogEntry> = {};
+  for (const rawEntry of Object.values(raw.logs)) {
+    if (!isPlainObject(rawEntry)) {
+      return { ok: false, error: 'Backup contains a malformed log entry.' };
+    }
+    const habitId = typeof rawEntry.habitId === 'string' ? rawEntry.habitId.trim() : '';
+    if (!habitId || !seenIds.has(habitId)) {
+      continue;
+    }
+    if (!isValidDateKey(rawEntry.date)) {
+      return { ok: false, error: `Invalid log date "${String(rawEntry.date)}" in backup.` };
+    }
+    const rawValue = Number(rawEntry.value);
+    if (!Number.isFinite(rawValue) || rawValue < 0) {
+      return { ok: false, error: `Invalid log value for ${habitId} on ${rawEntry.date}.` };
+    }
+    const value = clampNonNegativeInt(rawValue);
+    if (value <= 0) continue;
+
+    const key = makeLogKey(habitId, rawEntry.date);
+    logs[key] = {
+      habitId,
+      date: rawEntry.date,
+      value,
+      updatedAt:
+        typeof rawEntry.updatedAt === 'string' && rawEntry.updatedAt.length > 0
+          ? rawEntry.updatedAt
+          : new Date().toISOString(),
+    };
+  }
+
+  const snapshot: AppDataSnapshot = {
+    schemaVersion: 1,
+    exportedAt:
+      typeof raw.exportedAt === 'string' && raw.exportedAt.length > 0
+        ? raw.exportedAt
+        : new Date().toISOString(),
+    habits,
+    logs,
+  };
+
+  return {
+    ok: true,
+    data: snapshot,
+    summary: {
+      habitCount: habits.length,
+      activeHabitCount: habits.filter((h) => !h.archived).length,
+      logCount: Object.keys(logs).length,
+    },
+  };
+}
+
+export function parseAndValidateImportJson(rawText: string): ImportValidationResult {
+  try {
+    const parsed: unknown = JSON.parse(rawText);
+    return validateAndNormalizeSnapshot(parsed);
+  } catch {
+    return { ok: false, error: 'File is not valid JSON.' };
+  }
+}
+
+export class LocalStorageHabitRepository implements HabitStorageRepository {
+  private readonly storageKey: string;
+
+  constructor(storageKey: string = STORAGE_KEY) {
+    this.storageKey = storageKey;
+  }
+
+  load(): AppDataSnapshot {
+    try {
+      const raw = window.localStorage.getItem(this.storageKey);
+      if (!raw) return createEmptySnapshot();
+      const parsed = parseAndValidateImportJson(raw);
+      return parsed.ok ? parsed.data : createEmptySnapshot();
+    } catch {
+      return createEmptySnapshot();
+    }
+  }
+
+  save(snapshot: AppDataSnapshot): void {
+    const payload: AppDataSnapshot = {
+      ...snapshot,
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+    };
+    window.localStorage.setItem(this.storageKey, JSON.stringify(payload));
+  }
+
+  clear(): void {
+    try {
+      window.localStorage.removeItem(this.storageKey);
+    } catch {
+      // Ignore storage access errors when clearing
+    }
+  }
+}
+
+export function exportSnapshotAsJsonFile(snapshot: AppDataSnapshot): void {
+  const payload: AppDataSnapshot = {
+    ...snapshot,
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `habit-sparta-backup-${getTodayDateKey()}.json`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}

@@ -1,0 +1,131 @@
+import type { ReactNode } from 'react';
+import { Award, Plus, Shield, X } from 'lucide-react';
+import { useHabits } from '../../state/HabitContext';
+import { getHabitColor } from '../../utils/colors';
+import { BottomNav } from './BottomNav';
+
+interface AppShellProps {
+  children: ReactNode;
+}
+
+export function AppShell({ children }: AppShellProps) {
+  const {
+    activeTab,
+    setActiveTab,
+    selectedDate,
+    todayKey,
+    setSelectedDate,
+    openCreateModal,
+    milestoneToast,
+    dismissMilestoneToast,
+    storageError,
+  } = useHabits();
+
+  const containerWidth = activeTab === 'progress' ? 'max-w-3xl' : 'max-w-lg';
+  const toastColor = milestoneToast ? getHabitColor(milestoneToast.color) : null;
+
+  return (
+    <div className="min-h-dvh bg-[#09090B] text-[#F4F4F5] flex flex-col">
+      <header className="sticky top-0 z-20 border-b border-white/8 bg-[#09090B]/90 backdrop-blur-xl">
+        <div
+          className={`mx-auto flex w-full ${containerWidth} items-center justify-between px-4 py-3`}
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#FF4D5A] to-[#F59E0B] text-white shadow-md shadow-[#FF4D5A]/20">
+              <Shield className="h-4.5 w-4.5" aria-hidden="true" />
+            </div>
+            <div>
+              <h1 className="text-base font-semibold tracking-tight text-white leading-tight">
+                Habit Sparta
+              </h1>
+              <p className="text-[11px] text-zinc-500 leading-tight">
+                Build relentless consistency
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {activeTab === 'today' && selectedDate !== todayKey && (
+              <button
+                type="button"
+                onClick={() => setSelectedDate(todayKey)}
+                className="rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/[0.1] transition-colors"
+              >
+                Today
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openCreateModal}
+              aria-label="New habit"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-white px-3.5 text-sm font-semibold text-zinc-950 shadow-sm hover:bg-zinc-200 active:scale-[0.98] transition-all"
+            >
+              <Plus className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />
+              <span>New</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {storageError && (
+        <div
+          role="alert"
+          className={`mx-auto mt-3 w-full ${containerWidth} px-4`}
+        >
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+            {storageError}
+          </div>
+        </div>
+      )}
+
+      {milestoneToast && toastColor && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-0 top-16 z-40 mx-auto w-full max-w-md px-4 pointer-events-none"
+        >
+          <div
+            className="animate-toast-enter pointer-events-auto flex items-center justify-between gap-3 rounded-2xl border bg-[#121216]/95 px-4 py-3 shadow-2xl backdrop-blur-xl"
+            style={{ borderColor: `rgba(${toastColor.rgb}, 0.45)` }}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                style={{
+                  backgroundColor: `rgba(${toastColor.rgb}, 0.16)`,
+                  color: toastColor.hex,
+                }}
+              >
+                <Award className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  Milestone Unlocked · {milestoneToast.milestone.days}d
+                </p>
+                <p className="truncate text-sm font-semibold text-white">
+                  {milestoneToast.milestone.title} — {milestoneToast.habitName}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={dismissMilestoneToast}
+              aria-label="Dismiss milestone notification"
+              className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/8 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main
+        className={`mx-auto w-full ${containerWidth} flex-1 px-4 pt-4 pb-28`}
+      >
+        {children}
+      </main>
+
+      <BottomNav activeTab={activeTab} onSelectTab={setActiveTab} />
+    </div>
+  );
+}

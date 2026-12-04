@@ -1,0 +1,555 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  calculateHabitStats,
+  detectNewlyUnlockedMilestone,
+  type MilestoneDefinition,
+} from '../domain/streaks';
+import {
+  LocalStorageHabitRepository,
+  createEmptySnapshot,
+} from '../storage/localStorageAdapter';
+import type { HabitStorageRepository } from '../storage/repository';
+import {
+  makeLogKey,
+  type AppDataSnapshot,
+  type DateKey,
+  type Habit,
+  type HabitColorId,
+  type HabitDraft,
+  type HabitLogEntry,
+} from '../types/habit';
+import { getTodayDateKey } from '../utils/dates';
+import { clampNonNegativeInt } from '../utils/numbers';
+import type { HabitPreset } from '../utils/presets';
+
+export type AppTab = 'today' | 'progress' | 'settings';
+
+export interface MilestoneToastData {
+  habitId: string;
+  habitName: string;
+  color: HabitColorId;
+  milestone: MilestoneDefinition;
+}
+
+interface DataState {
+  habits: Habit[];
+  logs: Record<string, HabitLogEntry>;
+}
+
+type DataAction =
+  | { type: 'SET_SNAPSHOT'; snapshot: AppDataSnapshot }
+  | { type: 'SET_LOG_VALUE'; habitId: string; date: DateKey; value: number; nowIso: string }
+  | { type: 'CREATE_HABIT'; habit: Habit }
+  | { type: 'CREATE_MANY_HABITS'; habits: Habit[] }
+  | { type: 'UPDATE_HABIT'; habitId: string; draft: HabitDraft; nowIso: string }
+  | { type: 'SET_ARCHIVED'; habitId: string; archived: boolean; nowIso: string }
+  | { type: 'DELETE_HABIT'; habitId: string }
+  | { type: 'REORDER_HABIT'; habitId: string; direction: 'up' | 'down' }
+  | { type: 'RESET_ALL' };
+
+function createId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `habit_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function dataReducer(state: DataState, action: DataAction): DataState {
+  switch (action.type) {
+    case 'SET_SNAPSHOT':
+      return {
+        habits: [...action.snapshot.habits].sort((a, b) => a.order - b.order),
+        logs: { ...action.snapshot.logs },
+      };
+
+    case 'SET_LOG_VALUE': {
+      const key = makeLogKey(action.habitId, action.date);
+      const nextLogs = { ...state.logs };
+      const cleanValue = clampNonNegativeInt(action.value);
+      if (cleanValue <= 0) {
+        delete nextLogs[key];
+      } else {
+        nextLogs[key] = {
+          habitId: action.habitId,
+          date: action.date,
+          value: cleanValue,
+          updatedAt: action.nowIso,
+        };
+      }
+      return { ...state, logs: nextLogs };
+    }
+
+    case 'CREATE_HABIT':
+      return {
+        ...state,
+        habits: [...state.habits, action.habit].sort((a, b) => a.order - b.order),
+      };
+
+    case 'CREATE_MANY_HABITS':
+      return {
+        ...state,
+        habits: [...state.habits, ...action.habits].sort((a, b) => a.order - b.order),
+      };
+
+    case 'UPDATE_HABIT':
+      return {
+        ...state,
+        habits: state.habits.map((h) =>
+          h.id === action.habitId
+            ? {
+                ...h,
+                name: action.draft.name.trim(),
+                icon: action.draft.icon,
+                color: action.draft.color,
+                schedule: action.draft.schedule,
+                target: action.draft.target,
+                updatedAt: action.nowIso,
+              }
+            : h,
+        ),
+      };
+
+    case 'SET_ARCHIVED':
+      return {
+        ...state,
+        habits: state.habits.map((h) =>
+          h.id === action.habitId
+            ? { ...h, archived: action.archived, updatedAt: action.nowIso }
+            : h,
+        ),
+      };
+
+    case 'DELETE_HABIT': {
+      const prefix = `${action.habitId}::`;
+      const nextLogs: Record<string, HabitLogEntry> = {};
+      for (const [k, entry] of Object.entries(state.logs)) {
+        if (!k.startsWith(prefix)) {
+          nextLogs[k] = entry;
+        }
+      }
+      const remaining = state.habits
+        .filter((h) => h.id !== action.habitId)
+        .map((h, idx) => ({ ...h, order: idx }));
+      return { habits: remaining, logs: nextLogs };
+    }
+
+    case 'REORDER_HABIT': {
+      const active = state.habits.filter((h) => !h.archived).sort((a, b) => a.order - b.order);
+      const archived = state.habits.filter((h) => h.archived);
+      const index = active.findIndex((h) => h.id === action.habitId);
+      if (index === -1) return state;
+      const swapIdx = action.direction === 'up' ? index - 1 : index + 1;
+      if (swapIdx < 0 || swapIdx >= active.length) return state;
+
+      const reordered = [...active];
+      const [moved] = reordered.splice(index, 1);
+      reordered.splice(swapIdx, 0, moved);
+      const normalized = [...reordered, ...archived].map((h, i) => ({ ...h, order: i }));
+      return { ...state, habits: normalized };
+    }
+
+    case 'RESET_ALL': {
+      const empty = createEmptySnapshot();
+      return { habits: empty.habits, logs: empty.logs };
+    }
+  }
+}
+
+interface HabitContextValue {
+  habits: Habit[];
+  activeHabits: Habit[];
+  archivedHabits: Habit[];
+  logs: Record<string, HabitLogEntry>;
+  todayKey: DateKey;
+  selectedDate: DateKey;
+  setSelectedDate: (date: DateKey) => void;
+  activeTab: AppTab;
+  setActiveTab: (tab: AppTab) => void;
+  selectedHabitId: string | null;
+  setSelectedHabitId: (id: string | null) => void;
+  formModal: { open: boolean; editingHabit?: Habit } | null;
+  openCreateModal: () => void;
+  openEditModal: (habit: Habit) => void;
+  closeFormModal: () => void;
+  milestoneToast: MilestoneToastData | null;
+  dismissMilestoneToast: () => void;
+  storageError: string | null;
+  toggleBooleanHabit: (habitId: string, date?: DateKey) => void;
+  incrementNumericHabit: (habitId: string, delta: number, date?: DateKey) => void;
+  setNumericHabitValue: (habitId: string, value: number, date?: DateKey) => void;
+  createHabit: (draft: HabitDraft) => Habit;
+  updateHabit: (habitId: string, draft: HabitDraft) => void;
+  archiveHabit: (habitId: string) => void;
+  restoreHabit: (habitId: string) => void;
+  deleteHabit: (habitId: string) => void;
+  reorderHabit: (habitId: string, direction: 'up' | 'down') => void;
+  applyPresetHabits: (presets: HabitPreset[]) => number;
+  importSnapshot: (snapshot: AppDataSnapshot) => void;
+  resetAllData: () => void;
+  getSnapshot: () => AppDataSnapshot;
+}
+
+const HabitContext = createContext<HabitContextValue | null>(null);
+
+interface HabitProviderProps {
+  children: ReactNode;
+  repository?: HabitStorageRepository;
+  initialToday?: DateKey;
+}
+
+export function HabitProvider({
+  children,
+  repository,
+  initialToday,
+}: HabitProviderProps) {
+  const repo = useMemo(
+    () => repository ?? new LocalStorageHabitRepository(),
+    [repository],
+  );
+
+  const [todayKey, setTodayKey] = useState<DateKey>(() => initialToday ?? getTodayDateKey());
+  const [selectedDate, setSelectedDateState] = useState<DateKey>(
+    () => initialToday ?? getTodayDateKey(),
+  );
+  const [activeTab, setActiveTab] = useState<AppTab>('today');
+  const [selectedHabitId, setSelectedHabitId] = useState<string | null>(null);
+  const [formModal, setFormModal] = useState<{ open: boolean; editingHabit?: Habit } | null>(null);
+  const [milestoneToast, setMilestoneToast] = useState<MilestoneToastData | null>(null);
+  const [storageError, setStorageError] = useState<string | null>(null);
+
+  const [state, dispatch] = useReducer(dataReducer, undefined, () => {
+    const initial = repo.load();
+    return {
+      habits: [...initial.habits].sort((a, b) => a.order - b.order),
+      logs: initial.logs,
+    };
+  });
+
+  // Persist changes to storage repository
+  useEffect(() => {
+    try {
+      repo.save({
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        habits: state.habits,
+        logs: state.logs,
+      });
+      setStorageError(null);
+    } catch {
+      setStorageError('Unable to save changes locally (browser storage full or blocked).');
+    }
+  }, [repo, state.habits, state.logs]);
+
+  // Keep todayKey fresh if app stays open past midnight
+  useEffect(() => {
+    if (initialToday) return;
+    const syncToday = () => {
+      const current = getTodayDateKey();
+      setTodayKey((prev) => {
+        if (prev !== current) {
+          setSelectedDateState((sel) => (sel === prev ? current : sel));
+        }
+        return current;
+      });
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') syncToday();
+    };
+    window.addEventListener('focus', syncToday);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', syncToday);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [initialToday]);
+
+  // Auto-dismiss milestone toast after 4.2s
+  useEffect(() => {
+    if (!milestoneToast) return;
+    const timer = window.setTimeout(() => setMilestoneToast(null), 4200);
+    return () => window.clearTimeout(timer);
+  }, [milestoneToast]);
+
+  const setSelectedDate = useCallback(
+    (date: DateKey) => {
+      setSelectedDateState(date > todayKey ? todayKey : date);
+    },
+    [todayKey],
+  );
+
+  const updateLogAndCheckMilestone = useCallback(
+    (habit: Habit, date: DateKey, nextValue: number) => {
+      const cleanNext = clampNonNegativeInt(nextValue);
+      const prevStats = calculateHabitStats(habit, state.logs, todayKey);
+      const nowIso = new Date().toISOString();
+
+      const key = makeLogKey(habit.id, date);
+      const simulatedLogs = { ...state.logs };
+      if (cleanNext <= 0) {
+        delete simulatedLogs[key];
+      } else {
+        simulatedLogs[key] = { habitId: habit.id, date, value: cleanNext, updatedAt: nowIso };
+      }
+
+      const nextStats = calculateHabitStats(habit, simulatedLogs, todayKey);
+      const unlocked = detectNewlyUnlockedMilestone(prevStats.bestStreak, nextStats.bestStreak);
+
+      dispatch({
+        type: 'SET_LOG_VALUE',
+        habitId: habit.id,
+        date,
+        value: cleanNext,
+        nowIso,
+      });
+
+      if (unlocked) {
+        setMilestoneToast({
+          habitId: habit.id,
+          habitName: habit.name,
+          color: habit.color,
+          milestone: unlocked,
+        });
+      }
+    },
+    [state.logs, todayKey],
+  );
+
+  const toggleBooleanHabit = useCallback(
+    (habitId: string, date: DateKey = selectedDate) => {
+      const habit = state.habits.find((h) => h.id === habitId);
+      if (!habit || date > todayKey) return;
+      const current = state.logs[makeLogKey(habitId, date)]?.value ?? 0;
+      const next = current >= 1 ? 0 : 1;
+      updateLogAndCheckMilestone(habit, date, next);
+    },
+    [selectedDate, state.habits, state.logs, todayKey, updateLogAndCheckMilestone],
+  );
+
+  const setNumericHabitValue = useCallback(
+    (habitId: string, value: number, date: DateKey = selectedDate) => {
+      const habit = state.habits.find((h) => h.id === habitId);
+      if (!habit || date > todayKey) return;
+      updateLogAndCheckMilestone(habit, date, value);
+    },
+    [selectedDate, state.habits, todayKey, updateLogAndCheckMilestone],
+  );
+
+  const incrementNumericHabit = useCallback(
+    (habitId: string, delta: number, date: DateKey = selectedDate) => {
+      const habit = state.habits.find((h) => h.id === habitId);
+      if (!habit || date > todayKey) return;
+      const current = state.logs[makeLogKey(habitId, date)]?.value ?? 0;
+      updateLogAndCheckMilestone(habit, date, Math.max(0, current + delta));
+    },
+    [selectedDate, state.habits, state.logs, todayKey, updateLogAndCheckMilestone],
+  );
+
+  const createHabit = useCallback(
+    (draft: HabitDraft): Habit => {
+      const maxOrder = state.habits.reduce((m, h) => Math.max(m, h.order), -1);
+      const nowIso = new Date().toISOString();
+      const habit: Habit = {
+        id: createId(),
+        name: draft.name.trim(),
+        icon: draft.icon || 'flame',
+        color: draft.color,
+        schedule: draft.schedule,
+        target: draft.target,
+        createdAt: todayKey,
+        archived: false,
+        order: maxOrder + 1,
+        updatedAt: nowIso,
+      };
+      dispatch({ type: 'CREATE_HABIT', habit });
+      return habit;
+    },
+    [state.habits, todayKey],
+  );
+
+  const updateHabit = useCallback((habitId: string, draft: HabitDraft) => {
+    dispatch({
+      type: 'UPDATE_HABIT',
+      habitId,
+      draft,
+      nowIso: new Date().toISOString(),
+    });
+  }, []);
+
+  const archiveHabit = useCallback((habitId: string) => {
+    dispatch({
+      type: 'SET_ARCHIVED',
+      habitId,
+      archived: true,
+      nowIso: new Date().toISOString(),
+    });
+    setSelectedHabitId((prev) => (prev === habitId ? null : prev));
+  }, []);
+
+  const restoreHabit = useCallback((habitId: string) => {
+    dispatch({
+      type: 'SET_ARCHIVED',
+      habitId,
+      archived: false,
+      nowIso: new Date().toISOString(),
+    });
+  }, []);
+
+  const deleteHabit = useCallback((habitId: string) => {
+    dispatch({ type: 'DELETE_HABIT', habitId });
+    setSelectedHabitId((prev) => (prev === habitId ? null : prev));
+  }, []);
+
+  const reorderHabit = useCallback((habitId: string, direction: 'up' | 'down') => {
+    dispatch({ type: 'REORDER_HABIT', habitId, direction });
+  }, []);
+
+  const applyPresetHabits = useCallback(
+    (presets: HabitPreset[]): number => {
+      const existingNames = new Set(
+        state.habits.filter((h) => !h.archived).map((h) => h.name.trim().toLowerCase()),
+      );
+      let nextOrder = state.habits.reduce((m, h) => Math.max(m, h.order), -1) + 1;
+      const nowIso = new Date().toISOString();
+      const newHabits: Habit[] = [];
+
+      for (const preset of presets) {
+        const key = preset.draft.name.trim().toLowerCase();
+        if (existingNames.has(key)) continue;
+        existingNames.add(key);
+        newHabits.push({
+          id: createId(),
+          name: preset.draft.name,
+          icon: preset.draft.icon,
+          color: preset.draft.color,
+          schedule: preset.draft.schedule,
+          target: preset.draft.target,
+          createdAt: todayKey,
+          archived: false,
+          order: nextOrder++,
+          updatedAt: nowIso,
+        });
+      }
+
+      if (newHabits.length > 0) {
+        dispatch({ type: 'CREATE_MANY_HABITS', habits: newHabits });
+      }
+      return newHabits.length;
+    },
+    [state.habits, todayKey],
+  );
+
+  const importSnapshot = useCallback((snapshot: AppDataSnapshot) => {
+    dispatch({ type: 'SET_SNAPSHOT', snapshot });
+    setSelectedHabitId(null);
+    setMilestoneToast(null);
+  }, []);
+
+  const resetAllData = useCallback(() => {
+    repo.clear();
+    dispatch({ type: 'RESET_ALL' });
+    setSelectedHabitId(null);
+    setMilestoneToast(null);
+  }, [repo]);
+
+  const getSnapshot = useCallback(
+    (): AppDataSnapshot => ({
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      habits: state.habits,
+      logs: state.logs,
+    }),
+    [state.habits, state.logs],
+  );
+
+  const activeHabits = useMemo(
+    () => state.habits.filter((h) => !h.archived).sort((a, b) => a.order - b.order),
+    [state.habits],
+  );
+
+  const archivedHabits = useMemo(
+    () => state.habits.filter((h) => h.archived).sort((a, b) => a.order - b.order),
+    [state.habits],
+  );
+
+  const value: HabitContextValue = useMemo(
+    () => ({
+      habits: state.habits,
+      activeHabits,
+      archivedHabits,
+      logs: state.logs,
+      todayKey,
+      selectedDate,
+      setSelectedDate,
+      activeTab,
+      setActiveTab,
+      selectedHabitId,
+      setSelectedHabitId,
+      formModal,
+      openCreateModal: () => setFormModal({ open: true }),
+      openEditModal: (habit: Habit) => setFormModal({ open: true, editingHabit: habit }),
+      closeFormModal: () => setFormModal(null),
+      milestoneToast,
+      dismissMilestoneToast: () => setMilestoneToast(null),
+      storageError,
+      toggleBooleanHabit,
+      incrementNumericHabit,
+      setNumericHabitValue,
+      createHabit,
+      updateHabit,
+      archiveHabit,
+      restoreHabit,
+      deleteHabit,
+      reorderHabit,
+      applyPresetHabits,
+      importSnapshot,
+      resetAllData,
+      getSnapshot,
+    }),
+    [
+      state.habits,
+      state.logs,
+      activeHabits,
+      archivedHabits,
+      todayKey,
+      selectedDate,
+      setSelectedDate,
+      activeTab,
+      selectedHabitId,
+      formModal,
+      milestoneToast,
+      storageError,
+      toggleBooleanHabit,
+      incrementNumericHabit,
+      setNumericHabitValue,
+      createHabit,
+      updateHabit,
+      archiveHabit,
+      restoreHabit,
+      deleteHabit,
+      reorderHabit,
+      applyPresetHabits,
+      importSnapshot,
+      resetAllData,
+      getSnapshot,
+    ],
+  );
+
+  return <HabitContext.Provider value={value}>{children}</HabitContext.Provider>;
+}
+
+export function useHabits(): HabitContextValue {
+  const ctx = useContext(HabitContext);
+  if (!ctx) {
+    throw new Error('useHabits must be used inside HabitProvider');
+  }
+  return ctx;
+}
