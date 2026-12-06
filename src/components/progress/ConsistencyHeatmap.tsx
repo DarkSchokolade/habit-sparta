@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HeatmapCell, HeatmapWeek } from '../../domain/heatmap';
 import { getHabitColor, getHeatmapCellColor } from '../../utils/colors';
 import { formatFullDate } from '../../utils/dates';
 import { formatExactNumber } from '../../utils/numbers';
-import type { HabitColorId } from '../../types/habit';
+import type { DateKey, HabitColorId } from '../../types/habit';
 
 interface ConsistencyHeatmapProps {
   weeks: HeatmapWeek[];
@@ -22,15 +22,7 @@ export function ConsistencyHeatmap({
 }: ConsistencyHeatmapProps) {
   const color = getHabitColor(colorId);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [selectedCell, setSelectedCell] = useState<HeatmapCell | null>(() => {
-    for (let w = weeks.length - 1; w >= 0; w--) {
-      for (let d = weeks[w].cells.length - 1; d >= 0; d--) {
-        const cell = weeks[w].cells[d];
-        if (!cell.isFuture) return cell;
-      }
-    }
-    return null;
-  });
+  const [selectedDate, setSelectedDate] = useState<DateKey | null>(null);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -39,17 +31,21 @@ export function ConsistencyHeatmap({
     }
   }, [weeks.length]);
 
-  useEffect(() => {
+  const selectedCell = useMemo(() => {
+    if (selectedDate) {
+      for (const week of weeks) {
+        const match = week.cells.find((c) => c.date === selectedDate && !c.isFuture);
+        if (match) return match;
+      }
+    }
     for (let w = weeks.length - 1; w >= 0; w--) {
       for (let d = weeks[w].cells.length - 1; d >= 0; d--) {
         const cell = weeks[w].cells[d];
-        if (!cell.isFuture) {
-          setSelectedCell(cell);
-          return;
-        }
+        if (!cell.isFuture) return cell;
       }
     }
-  }, [weeks]);
+    return null;
+  }, [selectedDate, weeks]);
 
   const formatCellStatus = (cell: HeatmapCell): string => {
     if (cell.isFuture) return 'Upcoming';
@@ -110,7 +106,7 @@ export function ConsistencyHeatmap({
                         key={cell.date}
                         type="button"
                         disabled={cell.isFuture}
-                        onClick={() => setSelectedCell(cell)}
+                        onClick={() => setSelectedDate(cell.date)}
                         aria-label={`${formatFullDate(cell.date)}: ${formatCellStatus(cell)}`}
                         style={{ backgroundColor: bg }}
                         className={`h-3.5 w-3.5 rounded-[3px] transition-transform focus:outline-none ${

@@ -1,12 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Archive, Trash2, X } from 'lucide-react';
 import { useHabits } from '../../state/HabitContext';
-import type { HabitColorId, HabitDraft, Weekday } from '../../types/habit';
+import type { Habit, HabitColorId, HabitDraft, Weekday } from '../../types/habit';
 import { HABIT_COLOR_LIST } from '../../utils/colors';
 import { WEEKDAY_LETTER } from '../../utils/dates';
-import { HABIT_ICON_OPTIONS, HabitIcon } from '../../utils/icons';
+import { HABIT_ICON_OPTIONS } from '../../utils/icons';
 import { suggestNumericStep } from '../../utils/numbers';
 import { QUICK_UNIT_OPTIONS } from '../../utils/presets';
+import { HabitIcon } from '../common/HabitIcon';
 
 export function HabitFormModal() {
   const {
@@ -18,63 +19,64 @@ export function HabitFormModal() {
     deleteHabit,
   } = useHabits();
 
-  const editingHabit = formModal?.editingHabit;
+  if (!formModal?.open) return null;
 
-  const [name, setName] = useState('');
-  const [icon, setIcon] = useState('flame');
-  const [color, setColor] = useState<HabitColorId>('crimson');
-  const [scheduleKind, setScheduleKind] = useState<'daily' | 'custom_days'>('daily');
-  const [days, setDays] = useState<Weekday[]>([1, 3, 5]);
-  const [targetKind, setTargetKind] = useState<'boolean' | 'numeric'>('boolean');
-  const [targetText, setTargetText] = useState('10000');
-  const [unit, setUnit] = useState('steps');
-  const [stepText, setStepText] = useState('500');
-  const [stepTouched, setStepTouched] = useState(false);
+  return (
+    <HabitFormDialog
+      key={formModal.editingHabit?.id ?? 'new'}
+      editingHabit={formModal.editingHabit}
+      closeFormModal={closeFormModal}
+      createHabit={createHabit}
+      updateHabit={updateHabit}
+      archiveHabit={archiveHabit}
+      deleteHabit={deleteHabit}
+    />
+  );
+}
+
+interface HabitFormDialogProps {
+  editingHabit?: Habit;
+  closeFormModal: () => void;
+  createHabit: (draft: HabitDraft) => Habit;
+  updateHabit: (habitId: string, draft: HabitDraft) => void;
+  archiveHabit: (habitId: string) => void;
+  deleteHabit: (habitId: string) => void;
+}
+
+function HabitFormDialog({
+  editingHabit,
+  closeFormModal,
+  createHabit,
+  updateHabit,
+  archiveHabit,
+  deleteHabit,
+}: HabitFormDialogProps) {
+  const [name, setName] = useState(() => editingHabit?.name ?? '');
+  const [icon, setIcon] = useState(() => editingHabit?.icon ?? 'flame');
+  const [color, setColor] = useState<HabitColorId>(() => editingHabit?.color ?? 'crimson');
+  const [scheduleKind, setScheduleKind] = useState<'daily' | 'custom_days'>(
+    () => editingHabit?.schedule.kind ?? 'daily',
+  );
+  const [days, setDays] = useState<Weekday[]>(() =>
+    editingHabit?.schedule.kind === 'custom_days' ? [...editingHabit.schedule.days] : [1, 3, 5],
+  );
+  const [targetKind, setTargetKind] = useState<'boolean' | 'numeric'>(
+    () => editingHabit?.target.kind ?? 'boolean',
+  );
+  const [targetText, setTargetText] = useState(() =>
+    editingHabit?.target.kind === 'numeric' ? String(editingHabit.target.target) : '10000',
+  );
+  const [unit, setUnit] = useState(() =>
+    editingHabit?.target.kind === 'numeric' ? editingHabit.target.unit : 'steps',
+  );
+  const [stepText, setStepText] = useState(() =>
+    editingHabit?.target.kind === 'numeric' ? String(editingHabit.target.step) : '500',
+  );
+  const [stepTouched, setStepTouched] = useState(
+    () => editingHabit?.target.kind === 'numeric',
+  );
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-
-  useEffect(() => {
-    if (!formModal?.open) return;
-    setError(null);
-    setConfirmDelete(false);
-    if (editingHabit) {
-      setName(editingHabit.name);
-      setIcon(editingHabit.icon);
-      setColor(editingHabit.color);
-      setScheduleKind(editingHabit.schedule.kind);
-      setDays(
-        editingHabit.schedule.kind === 'custom_days'
-          ? [...editingHabit.schedule.days]
-          : [1, 3, 5],
-      );
-      if (editingHabit.target.kind === 'numeric') {
-        setTargetKind('numeric');
-        setTargetText(String(editingHabit.target.target));
-        setUnit(editingHabit.target.unit);
-        setStepText(String(editingHabit.target.step));
-        setStepTouched(true);
-      } else {
-        setTargetKind('boolean');
-        setTargetText('10000');
-        setUnit('steps');
-        setStepText('500');
-        setStepTouched(false);
-      }
-    } else {
-      setName('');
-      setIcon('flame');
-      setColor('crimson');
-      setScheduleKind('daily');
-      setDays([1, 3, 5]);
-      setTargetKind('boolean');
-      setTargetText('10000');
-      setUnit('steps');
-      setStepText('500');
-      setStepTouched(false);
-    }
-  }, [editingHabit, formModal]);
-
-  if (!formModal?.open) return null;
 
   const toggleDay = (day: Weekday) => {
     setDays((prev) =>

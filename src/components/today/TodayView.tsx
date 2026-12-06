@@ -9,9 +9,9 @@ import {
 import { useHabits } from '../../state/HabitContext';
 import { makeLogKey } from '../../types/habit';
 import { getHabitColor } from '../../utils/colors';
-import { HabitIcon } from '../../utils/icons';
 import { formatCompactNumber } from '../../utils/numbers';
 import { SPARTAN_STARTER_PACK_IDS, STARTER_PRESETS } from '../../utils/presets';
+import { HabitIcon } from '../common/HabitIcon';
 import { DailyProgressCard } from './DailyProgressCard';
 import { DateStrip } from './DateStrip';
 import { HabitCard } from './HabitCard';

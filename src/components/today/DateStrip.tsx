@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { isHabitCompletedOn, isHabitScheduledOn } from '../../domain/streaks';
 import { makeLogKey, type DateKey, type Habit, type HabitLogEntry } from '../../types/habit';
@@ -19,21 +19,21 @@ export function DateStrip({
   habits,
   logs,
 }: DateStripProps) {
-  const [windowOffsetWeeks, setWindowOffsetWeeks] = useState(0);
+  const [paging, setPaging] = useState<{ forSelectedDate: DateKey; offsetWeeks: number }>({
+    forSelectedDate: selectedDate,
+    offsetWeeks: 0,
+  });
+
+  // Follow external date jumps (e.g. header "Today") without an extra effect render.
+  const windowOffsetWeeks =
+    paging.forSelectedDate === selectedDate
+      ? paging.offsetWeeks
+      : -Math.floor(Math.max(0, diffDays(selectedDate, todayKey)) / 7);
 
   const windowEnd = useMemo(
     () => addDays(todayKey, windowOffsetWeeks * 7),
     [todayKey, windowOffsetWeeks],
   );
-
-  // Keep selectedDate visible if jumped externally (e.g. header "Today" button)
-  useEffect(() => {
-    const windowStart = addDays(windowEnd, -6);
-    if (selectedDate > windowEnd || selectedDate < windowStart) {
-      const daysBehindToday = Math.max(0, diffDays(selectedDate, todayKey));
-      setWindowOffsetWeeks(-Math.floor(daysBehindToday / 7));
-    }
-  }, [selectedDate, todayKey, windowEnd]);
 
   const days = useMemo(() => {
     return Array.from({ length: 7 }, (_, i) => addDays(windowEnd, i - 6));
@@ -50,7 +50,9 @@ export function DateStrip({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => setWindowOffsetWeeks((w) => w - 1)}
+            onClick={() =>
+              setPaging({ forSelectedDate: selectedDate, offsetWeeks: windowOffsetWeeks - 1 })
+            }
             aria-label="Previous 7 days"
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/8 bg-white/[0.03] text-zinc-400 hover:bg-white/[0.08] hover:text-white transition-colors"
           >
@@ -59,7 +61,12 @@ export function DateStrip({
           <button
             type="button"
             disabled={!canGoForward}
-            onClick={() => setWindowOffsetWeeks((w) => Math.min(0, w + 1))}
+            onClick={() =>
+              setPaging({
+                forSelectedDate: selectedDate,
+                offsetWeeks: Math.min(0, windowOffsetWeeks + 1),
+              })
+            }
             aria-label="Next 7 days"
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/8 bg-white/[0.03] text-zinc-400 hover:bg-white/[0.08] hover:text-white disabled:opacity-30 disabled:pointer-events-none transition-colors"
           >

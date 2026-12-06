@@ -4,8 +4,8 @@ import { buildHabitHeatmap } from '../../domain/heatmap';
 import { calculateHabitStats, formatScheduleLabel } from '../../domain/streaks';
 import { useHabits } from '../../state/HabitContext';
 import { getHabitColor } from '../../utils/colors';
-import { HabitIcon } from '../../utils/icons';
 import { formatExactNumber } from '../../utils/numbers';
+import { HabitIcon } from '../common/HabitIcon';
 import { ConsistencyHeatmap } from './ConsistencyHeatmap';
 import { MilestoneGrid } from './MilestoneGrid';
 

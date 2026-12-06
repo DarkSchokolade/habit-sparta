@@ -20,9 +20,9 @@ import {
 } from '../../storage/localStorageAdapter';
 import type { ImportValidationResult } from '../../storage/repository';
 import { getHabitColor } from '../../utils/colors';
-import { HabitIcon } from '../../utils/icons';
 import { formatCompactNumber } from '../../utils/numbers';
 import { STARTER_PRESETS } from '../../utils/presets';
+import { HabitIcon } from '../common/HabitIcon';
 
 export function SettingsView() {
   const {
@@ -249,7 +249,9 @@ export function SettingsView() {
             ref={fileInputRef}
             type="file"
             accept="application/json,.json"
-            onChange={handleFilePick}
+            onChange={(e) => {
+              void handleFilePick(e);
+            }}
             className="hidden"
             aria-label="Select backup JSON file"
           />

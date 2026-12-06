@@ -1,0 +1,69 @@
+# Habit Sparta — Feature Checklist
+
+> **How to maintain this file:**
+> - **Before building:** Pick a feature from **Planned / Backlog** (or add a new item) and move it to **In Progress** with a brief scope note.
+> - **When shipped:** Check the item off (`[x]`), move it under **Shipped**, and update [`docs/SPEC.md`](./SPEC.md) if rules or schemas changed.
+> - Only mark `[x]` after `npm run check` (`npm.cmd run check` on Windows PowerShell) passes.
+
+---
+
+## Shipped (v1)
+
+### Onboarding & Customization
+- [x] Empty-state onboarding card (`Create Your First Habit`) with 1-tap starter presets and `Load Pack (4)`
+- [x] Custom habit creator & editor modal (`HabitFormModal`) with 15 Lucide icons + custom emoji
+- [x] 8 OLED accent palettes (`crimson`, `emerald`, `amber`, `cyan`, `violet`, `magenta`, `lime`, `cobalt`)
+- [x] Daily and custom-weekday (`Sun`–`Sat`) scheduling
+- [x] Binary check-in and numeric targets (`target`, `unit`, quick unit chips, auto-suggested & editable `step`)
+
+### Today Logging & Mobile UX
+- [x] Scroll-free 7-day `DateStrip` with week navigation, completion dots, and `Today` quick-return button
+- [x] Daily progress SVG ring (`DailyProgressCard`) showing `completed / scheduled` and active streak pill
+- [x] Unified `HabitCard` design for binary check-ins and numeric habits (`- / value / +` stepper)
+- [x] Expandable numeric precision tray (snapped range slider, direct numeric keyboard input, `±step`, `Hit <target>` / `Reset`) supporting small (`8`) to large (`10,000+`) goals
+- [x] Collapsible off-day habits section supporting bonus completions without breaking scheduled streaks
+- [x] Lightweight CSS/SVG micro-animations (`popCheck`, `toastEnter`, ring transitions)
+
+### Streaks, Milestones & Heatmaps
+- [x] Local-timezone-safe `YYYY-MM-DD` calendar math anchored at local noon (no UTC midnight / DST drift)
+- [x] Smart custom-schedule streak engine (`currentStreak` preserved while today is pending; off-days never break streaks)
+- [x] 30-day scheduled adherence percentage and total completions (including bonus off-days)
+- [x] 6 permanent milestone badges (`3d`, `7d`, `14d`, `30d`, `66d`, `100d`) unlocked via `bestStreak` with unlock toast
+- [x] 24-week GitHub-style `ConsistencyHeatmap` (overall + per-habit) with tap-to-inspect date readout and 0–4 intensity legend
+- [x] `HabitDetailSheet` with stat tiles, per-habit heatmap, milestone grid, and quick edit
+
+### Storage, Backup, PWA & Deployment
+- [x] `HabitStorageRepository` abstraction + `LocalStorageHabitRepository` (`habit-sparta:v1`)
+- [x] Validated JSON backup Export (`habit-sparta-backup-YYYY-MM-DD.json`) and Import with summary preview
+- [x] Library management (`SettingsView`): reorder active habits, archive/restore, permanent delete, reset data
+- [x] Installable PWA manifest + Workbox offline precaching scoped to `/habit-sparta/`
+- [x] GitHub Pages automated deployment workflow (`.github/workflows/deploy.yml`)
+
+### Engineering Starter Kit & Quality Gates
+- [x] Strict TypeScript + ESLint flat config + architecture boundary checks
+- [x] Single `check` script (`typecheck` + `lint` + `test` + `build`)
+- [x] GitHub Actions CI workflow on pull requests and branch pushes
+- [x] Contributor & AI agent docs (`AGENTS.md`, `docs/SPEC.md`, `docs/FEATURES.md`, `README.md`)
+
+---
+
+## In Progress
+
+- *(None yet — move the next planned item here when starting work.)*
+
+---
+
+## Planned / Backlog (Candidate Ideas)
+
+> Ideas captured from planning sessions and natural next steps. Scope and agree on details before moving to **In Progress**.
+
+### v1.x Polish & Insights
+- [ ] Weekly / monthly completion trend charts in Progress view
+- [ ] Optional light/dark theme toggle (while keeping dark OLED as default)
+- [ ] Habit notes / daily reflection snippets per log entry
+- [ ] Celebratory completion polish / confetti (parked from v1)
+- [ ] Expanded component & UI test coverage (`DateStrip`, `HabitFormModal`, `SettingsView` JSON import round-trip)
+
+### v2 Platform Expansion
+- [ ] Optional habit reminders / notification prompts
+- [ ] Cloud sync & optional accounts via a new `HabitStorageRepository` adapter (multi-device phone ↔ PC sync)

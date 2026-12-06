@@ -100,6 +100,14 @@ function parseHabit(raw: unknown, index: number, fallbackDate: string): Habit | 
   };
 }
 
+function formatVersionLabel(value: unknown): string {
+  if (value === undefined || value === null) return 'missing';
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  return 'invalid';
+}
+
 function validateAndNormalizeSnapshot(raw: unknown): ImportValidationResult {
   if (!isPlainObject(raw)) {
     return { ok: false, error: 'Backup file must contain a JSON object.' };
@@ -107,7 +115,7 @@ function validateAndNormalizeSnapshot(raw: unknown): ImportValidationResult {
   if (raw.schemaVersion !== 1) {
     return {
       ok: false,
-      error: `Unsupported backup schema version (${String(raw.schemaVersion ?? 'missing')}).`,
+      error: `Unsupported backup schema version (${formatVersionLabel(raw.schemaVersion)}).`,
     };
   }
   if (!Array.isArray(raw.habits) || !isPlainObject(raw.logs)) {

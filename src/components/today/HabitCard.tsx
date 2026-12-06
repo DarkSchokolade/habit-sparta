@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Check, ChevronDown, ChevronUp, Flame, Minus, Plus } from 'lucide-react';
 import {
   formatScheduleLabel,
@@ -8,12 +8,12 @@ import {
 } from '../../domain/streaks';
 import type { Habit, HabitLogEntry } from '../../types/habit';
 import { getHabitColor } from '../../utils/colors';
-import { HabitIcon } from '../../utils/icons';
 import {
   formatCompactNumber,
   formatExactNumber,
   getSliderStep,
 } from '../../utils/numbers';
+import { HabitIcon } from '../common/HabitIcon';
 
 interface HabitCardProps {
   habit: Habit;
@@ -42,11 +42,8 @@ export function HabitCard({
   const currentValue = entry?.value ?? 0;
 
   const [trayOpen, setTrayOpen] = useState(false);
-  const [draftInput, setDraftInput] = useState(() => String(currentValue));
-
-  useEffect(() => {
-    setDraftInput(String(currentValue));
-  }, [currentValue]);
+  const [editingDraft, setEditingDraft] = useState<string | null>(null);
+  const draftInput = editingDraft ?? String(currentValue);
 
   const numericTarget = habit.target.kind === 'numeric' ? habit.target : null;
   const sliderMax = numericTarget ? Math.max(numericTarget.target, currentValue) : 1;
@@ -58,22 +55,18 @@ export function HabitCard({
     const trimmed = draftInput.trim();
     if (trimmed === '') {
       onSetNumericValue(0);
-      setDraftInput('0');
-      return;
-    }
-    const parsed = Number.parseInt(trimmed, 10);
-    if (!Number.isNaN(parsed)) {
-      const clamped = Math.max(0, parsed);
-      onSetNumericValue(clamped);
-      setDraftInput(String(clamped));
     } else {
-      setDraftInput(String(currentValue));
+      const parsed = Number.parseInt(trimmed, 10);
+      if (!Number.isNaN(parsed)) {
+        onSetNumericValue(Math.max(0, parsed));
+      }
     }
+    setEditingDraft(null);
   };
 
   const handleDraftChange = (raw: string) => {
     const digitsOnly = raw.replace(/[^0-9]/g, '');
-    setDraftInput(digitsOnly);
+    setEditingDraft(digitsOnly);
     if (digitsOnly !== '') {
       const parsed = Number.parseInt(digitsOnly, 10);
       if (!Number.isNaN(parsed)) {
@@ -284,6 +277,7 @@ export function HabitCard({
                 pattern="[0-9]*"
                 aria-label={`${habit.name} exact value`}
                 value={draftInput}
+                onFocus={() => setEditingDraft(String(currentValue))}
                 onChange={(e) => handleDraftChange(e.target.value)}
                 onBlur={commitDraftInput}
                 onKeyDown={(e) => {

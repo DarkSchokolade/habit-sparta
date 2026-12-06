@@ -8,7 +8,7 @@ import {
 } from '../../domain/streaks';
 import { useHabits } from '../../state/HabitContext';
 import { getHabitColor } from '../../utils/colors';
-import { HabitIcon } from '../../utils/icons';
+import { HabitIcon } from '../common/HabitIcon';
 import { ConsistencyHeatmap } from './ConsistencyHeatmap';
 
 export function ProgressView() {
