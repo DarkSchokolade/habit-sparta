@@ -24,6 +24,11 @@
       sans-serif;
     -webkit-tap-highlight-color: transparent;
   }
+
+  button:not(:disabled):not([aria-disabled="true"]),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
 }
 
 .pb-safe {
