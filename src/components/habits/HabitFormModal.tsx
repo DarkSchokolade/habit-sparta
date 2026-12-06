@@ -6,7 +6,11 @@ import { HABIT_COLOR_LIST } from '../../utils/colors';
 import { WEEKDAY_LETTER } from '../../utils/dates';
 import { HABIT_ICON_OPTIONS } from '../../utils/icons';
 import { suggestNumericStep } from '../../utils/numbers';
-import { QUICK_UNIT_OPTIONS } from '../../utils/presets';
+import {
+  DEFAULT_NUMERIC_PRESET,
+  NUMERIC_UNIT_PRESETS,
+  type NumericUnitPreset,
+} from '../../utils/presets';
 import { HabitIcon } from '../common/HabitIcon';
 
 export function HabitFormModal() {
@@ -64,13 +68,19 @@ function HabitFormDialog({
     () => editingHabit?.target.kind ?? 'boolean',
   );
   const [targetText, setTargetText] = useState(() =>
-    editingHabit?.target.kind === 'numeric' ? String(editingHabit.target.target) : '10000',
+    editingHabit?.target.kind === 'numeric'
+      ? String(editingHabit.target.target)
+      : String(DEFAULT_NUMERIC_PRESET.target),
   );
   const [unit, setUnit] = useState(() =>
-    editingHabit?.target.kind === 'numeric' ? editingHabit.target.unit : 'steps',
+    editingHabit?.target.kind === 'numeric'
+      ? editingHabit.target.unit
+      : DEFAULT_NUMERIC_PRESET.unit,
   );
   const [stepText, setStepText] = useState(() =>
-    editingHabit?.target.kind === 'numeric' ? String(editingHabit.target.step) : '500',
+    editingHabit?.target.kind === 'numeric'
+      ? String(editingHabit.target.step)
+      : String(DEFAULT_NUMERIC_PRESET.step),
   );
   const [stepTouched, setStepTouched] = useState(
     () => editingHabit?.target.kind === 'numeric',
@@ -95,6 +105,13 @@ function HabitFormDialog({
         setStepText(String(suggestNumericStep(parsed)));
       }
     }
+  };
+
+  const applyNumericPreset = (preset: NumericUnitPreset) => {
+    setTargetText(String(preset.target));
+    setUnit(preset.unit);
+    setStepText(String(preset.step));
+    setStepTouched(false);
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -404,21 +421,25 @@ function HabitFormDialog({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {QUICK_UNIT_OPTIONS.map((u) => (
-                    <button
-                      key={u}
-                      type="button"
-                      onClick={() => setUnit(u)}
-                      className={`rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
-                        unit === u
-                          ? 'bg-white text-zinc-950'
-                          : 'bg-white/[0.05] text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      {u}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Numeric unit presets">
+                  {NUMERIC_UNIT_PRESETS.map((preset) => {
+                    const selected = unit === preset.unit;
+                    return (
+                      <button
+                        key={preset.unit}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => applyNumericPreset(preset)}
+                        className={`rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
+                          selected
+                            ? 'bg-white text-zinc-950'
+                            : 'bg-white/[0.05] text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {preset.unit}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}

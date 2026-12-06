@@ -71,12 +71,24 @@ export const SPARTAN_STARTER_PACK_IDS = [
   'read-20m',
 ] as const;
 
-export const QUICK_UNIT_OPTIONS = [
-  'steps',
-  'glasses',
-  'mins',
-  'pages',
-  'ml',
-  'reps',
-  'km',
-] as const;
+export interface NumericUnitPreset {
+  unit: string;
+  target: number;
+  step: number;
+}
+
+export const NUMERIC_UNIT_PRESETS: readonly NumericUnitPreset[] = [
+  { unit: 'steps', target: 10000, step: 500 },
+  { unit: 'glasses', target: 8, step: 1 },
+  { unit: 'mins', target: 30, step: 5 },
+  { unit: 'pages', target: 20, step: 5 },
+  { unit: 'ml', target: 2000, step: 250 },
+  { unit: 'reps', target: 50, step: 10 },
+  { unit: 'km', target: 5, step: 1 },
+];
+
+export const DEFAULT_NUMERIC_PRESET: NumericUnitPreset = NUMERIC_UNIT_PRESETS[0];
+
+export const QUICK_UNIT_OPTIONS: readonly string[] = NUMERIC_UNIT_PRESETS.map(
+  (preset) => preset.unit,
+);

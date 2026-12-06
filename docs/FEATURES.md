@@ -15,6 +15,7 @@
 - [x] 8 OLED accent palettes (`crimson`, `emerald`, `amber`, `cyan`, `violet`, `magenta`, `lime`, `cobalt`)
 - [x] Daily and custom-weekday (`Sun`–`Sat`) scheduling
 - [x] Binary check-in and numeric targets (`target`, `unit`, quick unit chips, auto-suggested & editable `step`)
+- [x] Predefined realistic `target`, `unit`, and `step` defaults for numeric unit presets (`steps`, `glasses`, `mins`, `pages`, `ml`, `reps`, `km`) in `HabitFormModal`
 
 ### Today Logging & Mobile UX
 - [x] Scroll-free 7-day `DateStrip` with week navigation, completion dots, and `Today` quick-return button

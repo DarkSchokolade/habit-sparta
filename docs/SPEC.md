@@ -154,7 +154,7 @@ export interface AppDataSnapshot {
 - **Library (`SettingsView`):**
   - Reorder active habits, edit/restore/delete archived habits, add starter presets (deduplicated by active habit name), Export/Import JSON backup, PWA install instructions, and double-confirmed Clear Local Data.
 - **Habit Modal (`HabitFormModal`):**
-  - Create or edit name, Lucide icon / custom emoji, accent color, schedule (`Every day` vs `Custom days`), goal type (`Check-in` vs `Numeric Target` with target/unit/step + quick unit chips), plus Archive and double-confirmed Delete in edit mode.
+  - Create or edit name, Lucide icon / custom emoji, accent color, schedule (`Every day` vs `Custom days`), goal type (`Check-in` vs `Numeric Target` with target/unit/step + unit-only quick preset chips that prefill realistic `target`, `unit`, and `step` defaults while remaining editable), plus Archive and double-confirmed Delete in edit mode.
 
 ---
 
