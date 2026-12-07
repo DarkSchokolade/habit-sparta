@@ -66,4 +66,48 @@ describe('heatmap builders', () => {
     expect(cells.get('2026-12-04')?.completedCount).toBe(2);
     expect(cells.get('2026-12-04')?.level).toBe(4);
   });
+
+  it('marks unlogged paused days on habit heatmaps and preserves paused habits historical activity in overall heatmap', () => {
+    const pausedHabit: Habit = {
+      id: 'read',
+      name: 'Read',
+      icon: 'book',
+      color: 'amber',
+      schedule: { kind: 'daily' },
+      target: { kind: 'boolean' },
+      createdAt: '2026-12-01',
+      archived: true,
+      pausedPeriods: [{ start: '2026-12-03' }],
+      order: 0,
+      updatedAt: '2026-12-03T00:00:00Z',
+    };
+
+    const logs: Record<string, HabitLogEntry> = {
+      [makeLogKey('read', '2026-12-01')]: { habitId: 'read', date: '2026-12-01', value: 1, updatedAt: '' },
+      [makeLogKey('read', '2026-12-02')]: { habitId: 'read', date: '2026-12-02', value: 1, updatedAt: '' },
+    };
+
+    const habitCells = new Map(
+      buildHabitHeatmap(pausedHabit, logs, '2026-12-04', 2)
+        .flatMap((w) => w.cells)
+        .map((c) => [c.date, c]),
+    );
+    expect(habitCells.get('2026-12-02')?.level).toBe(4);
+    expect(habitCells.get('2026-12-02')?.isPaused).toBe(false);
+    expect(habitCells.get('2026-12-03')?.isPaused).toBe(true);
+    expect(habitCells.get('2026-12-03')?.level).toBe(0);
+    expect(habitCells.get('2026-12-04')?.isPaused).toBe(true);
+
+    const overallCells = new Map(
+      buildOverallHeatmap([pausedHabit], logs, '2026-12-04', 2)
+        .flatMap((w) => w.cells)
+        .map((c) => [c.date, c]),
+    );
+    expect(overallCells.get('2026-12-02')?.completedCount).toBe(1);
+    expect(overallCells.get('2026-12-02')?.scheduledCount).toBe(1);
+    expect(overallCells.get('2026-12-02')?.level).toBe(4);
+    expect(overallCells.get('2026-12-03')?.isPaused).toBe(true);
+    expect(overallCells.get('2026-12-03')?.isBeforeCreation).toBe(false);
+    expect(overallCells.get('2026-11-30')?.isBeforeCreation).toBe(true);
+  });
 });

@@ -90,5 +90,76 @@ describe('storage & JSON backup validation', () => {
       },
     });
     expect(parseAndValidateImportJson(invalidLogDate).ok).toBe(false);
+
+    const invalidPausedRange = JSON.stringify({
+      schemaVersion: 1,
+      exportedAt: '2026-12-05T00:00:00Z',
+      habits: [
+        {
+          id: 'h1',
+          name: 'Bad Pause',
+          icon: 'flame',
+          color: 'crimson',
+          schedule: { kind: 'daily' },
+          target: { kind: 'boolean' },
+          createdAt: '2026-12-01',
+          archived: false,
+          pausedPeriods: [{ start: '2026-12-05', end: '2026-12-03' }],
+          order: 0,
+        },
+      ],
+      logs: {},
+    });
+    expect(parseAndValidateImportJson(invalidPausedRange).ok).toBe(false);
+  });
+
+  it('round-trips pausedPeriods and migrates legacy archived: true backups without pausedPeriods', () => {
+    const legacyBackup = JSON.stringify({
+      schemaVersion: 1,
+      exportedAt: '2026-12-05T00:00:00Z',
+      habits: [
+        {
+          id: 'legacy',
+          name: 'Legacy Archived',
+          icon: 'flame',
+          color: 'amber',
+          schedule: { kind: 'daily' },
+          target: { kind: 'boolean' },
+          createdAt: '2026-11-20',
+          archived: true,
+          order: 0,
+          updatedAt: '2026-12-02T12:00:00Z',
+        },
+        {
+          id: 'modern',
+          name: 'Modern Paused',
+          icon: 'book',
+          color: 'cyan',
+          schedule: { kind: 'daily' },
+          target: { kind: 'boolean' },
+          createdAt: '2026-11-20',
+          archived: true,
+          pausedPeriods: [
+            { start: '2026-11-25', end: '2026-11-28' },
+            { start: '2026-12-03' },
+          ],
+          order: 1,
+          updatedAt: '2026-12-03T12:00:00Z',
+        },
+      ],
+      logs: {},
+    });
+
+    const result = parseAndValidateImportJson(legacyBackup);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.summary.habitCount).toBe(2);
+    expect(result.summary.activeHabitCount).toBe(0);
+    expect(result.data.habits[0].pausedPeriods).toEqual([{ start: '2026-12-02' }]);
+    expect(result.data.habits[1].pausedPeriods).toEqual([
+      { start: '2026-11-25', end: '2026-11-28' },
+      { start: '2026-12-03' },
+    ]);
   });
 });

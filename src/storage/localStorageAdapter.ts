@@ -1,15 +1,17 @@
 import {
   makeLogKey,
   type AppDataSnapshot,
+  type DateKey,
   type Habit,
   type HabitColorId,
   type HabitLogEntry,
   type HabitSchedule,
   type HabitTarget,
+  type PausedPeriod,
   type Weekday,
 } from '../types/habit';
 import { HABIT_COLORS } from '../utils/colors';
-import { getTodayDateKey, isValidDateKey } from '../utils/dates';
+import { getTodayDateKey, isValidDateKey, toDateKey } from '../utils/dates';
 import { clampNonNegativeInt, suggestNumericStep } from '../utils/numbers';
 import type { HabitStorageRepository, ImportValidationResult } from './repository';
 
@@ -70,6 +72,59 @@ function parseTarget(value: unknown): HabitTarget | null {
   return null;
 }
 
+function parsePausedPeriods(rawValue: unknown): PausedPeriod[] | null {
+  if (rawValue === undefined) return [];
+  if (!Array.isArray(rawValue)) return null;
+
+  const parsed: PausedPeriod[] = [];
+  for (const item of rawValue) {
+    if (!isPlainObject(item) || !isValidDateKey(item.start)) return null;
+    if (item.end !== undefined) {
+      if (!isValidDateKey(item.end) || item.end <= item.start) return null;
+      parsed.push({ start: item.start, end: item.end });
+    } else {
+      parsed.push({ start: item.start });
+    }
+  }
+  return parsed.sort((a, b) => a.start.localeCompare(b.start));
+}
+
+function inferLegacyPauseStart(updatedAt: string, createdAt: DateKey, today: DateKey): DateKey {
+  const parsed = new Date(updatedAt);
+  if (Number.isNaN(parsed.getTime())) return today;
+  const key = toDateKey(parsed);
+  if (key < createdAt) return createdAt;
+  if (key > today) return today;
+  return key;
+}
+
+function normalizePausedPeriods(
+  rawPeriods: PausedPeriod[],
+  archived: boolean,
+  updatedAt: string,
+  createdAt: DateKey,
+  today: DateKey,
+): PausedPeriod[] {
+  if (archived) {
+    const hasOpen = rawPeriods.some((p) => p.end === undefined);
+    if (hasOpen) return rawPeriods;
+    return [
+      ...rawPeriods,
+      { start: inferLegacyPauseStart(updatedAt, createdAt, today) },
+    ];
+  }
+
+  const normalized: PausedPeriod[] = [];
+  for (const period of rawPeriods) {
+    if (period.end !== undefined) {
+      normalized.push(period);
+    } else if (period.start < today) {
+      normalized.push({ start: period.start, end: today });
+    }
+  }
+  return normalized;
+}
+
 function parseHabit(raw: unknown, index: number, fallbackDate: string): Habit | null {
   if (!isPlainObject(raw)) return null;
   if (typeof raw.id !== 'string' || raw.id.trim().length === 0) return null;
@@ -77,7 +132,8 @@ function parseHabit(raw: unknown, index: number, fallbackDate: string): Habit | 
 
   const schedule = parseSchedule(raw.schedule);
   const target = parseTarget(raw.target);
-  if (!schedule || !target) return null;
+  const rawPausedPeriods = parsePausedPeriods(raw.pausedPeriods);
+  if (!schedule || !target || rawPausedPeriods === null) return null;
 
   const createdAt = isValidDateKey(raw.createdAt) ? raw.createdAt : fallbackDate;
   const order = typeof raw.order === 'number' && Number.isFinite(raw.order) ? raw.order : index;
@@ -85,6 +141,14 @@ function parseHabit(raw: unknown, index: number, fallbackDate: string): Habit | 
     typeof raw.updatedAt === 'string' && raw.updatedAt.length > 0
       ? raw.updatedAt
       : new Date().toISOString();
+  const archived = Boolean(raw.archived);
+  const pausedPeriods = normalizePausedPeriods(
+    rawPausedPeriods,
+    archived,
+    updatedAt,
+    createdAt,
+    fallbackDate,
+  );
 
   return {
     id: raw.id.trim(),
@@ -94,7 +158,8 @@ function parseHabit(raw: unknown, index: number, fallbackDate: string): Habit | 
     schedule,
     target,
     createdAt,
-    archived: Boolean(raw.archived),
+    archived,
+    ...(pausedPeriods.length > 0 ? { pausedPeriods } : {}),
     order,
     updatedAt,
   };

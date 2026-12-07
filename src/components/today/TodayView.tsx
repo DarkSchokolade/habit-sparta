@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Plus, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronRight, Pause, Play, Plus, Sparkles } from 'lucide-react';
 import {
   calculateHabitStats,
   formatScheduleLabel,
@@ -18,16 +18,20 @@ import { HabitCard } from './HabitCard';
 
 export function TodayView() {
   const {
+    habits,
     activeHabits,
+    pausedHabits,
     logs,
     todayKey,
     selectedDate,
     setSelectedDate,
     openCreateModal,
     setSelectedHabitId,
+    setActiveTab,
     toggleBooleanHabit,
     incrementNumericHabit,
     setNumericHabitValue,
+    resumeHabit,
     applyPresetHabits,
   } = useHabits();
 
@@ -62,6 +66,99 @@ export function TodayView() {
       Array.from(statsMap.values()).filter((s) => s.currentStreak > 0).length,
     [statsMap],
   );
+
+  if (activeHabits.length === 0 && pausedHabits.length > 0) {
+    return (
+      <div className="space-y-4">
+        <section className="rounded-3xl border border-white/10 bg-[#121216] p-6 text-center shadow-xl">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30">
+            <Pause className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h2 className="text-xl font-semibold tracking-tight text-white">
+            All habits are paused
+          </h2>
+          <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-zinc-400">
+            Your check-ins, heatmaps, and milestone badges are safely preserved.
+            Resume any habit below or inspect full history in Progress.
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-white px-4 text-xs font-semibold text-zinc-950 shadow-sm hover:bg-zinc-200 transition-colors"
+            >
+              <Plus className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />
+              Create Habit
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('progress')}
+              className="inline-flex h-10 items-center justify-center rounded-xl border border-white/12 bg-white/[0.05] px-4 text-xs font-semibold text-zinc-200 hover:bg-white/[0.1] transition-colors"
+            >
+              View Progress
+            </button>
+          </div>
+        </section>
+
+        <section
+          aria-label="Paused habits"
+          className="rounded-3xl border border-white/8 bg-[#121216] p-4 space-y-2.5"
+        >
+          <h3 className="px-1 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            Paused Habits ({pausedHabits.length})
+          </h3>
+          <div className="space-y-2">
+            {pausedHabits.map((habit) => {
+              const color = getHabitColor(habit.color);
+              return (
+                <div
+                  key={habit.id}
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-white/8 bg-[#18181E] p-3"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelectedHabitId(habit.id)}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left group"
+                  >
+                    <div
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                      style={{
+                        backgroundColor: `rgba(${color.rgb}, 0.14)`,
+                        color: color.hex,
+                      }}
+                    >
+                      <HabitIcon icon={habit.icon} className="h-4.5 w-4.5" color={color.hex} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-white group-hover:text-zinc-200">
+                        {habit.name}
+                      </p>
+                      <p className="truncate text-xs text-zinc-400">
+                        {formatScheduleLabel(habit.schedule)}
+                        {habit.target.kind === 'numeric'
+                          ? ` · ${formatCompactNumber(habit.target.target)} ${habit.target.unit}`
+                          : ''}
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => resumeHabit(habit.id)}
+                    aria-label={`Resume ${habit.name}`}
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition-colors"
+                  >
+                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                    Resume
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   if (activeHabits.length === 0) {
     const starterPack = STARTER_PRESETS.filter((p) =>
@@ -167,7 +264,7 @@ export function TodayView() {
         todayKey={todayKey}
         selectedDate={selectedDate}
         onSelectDate={setSelectedDate}
-        habits={activeHabits}
+        habits={habits}
         logs={logs}
       />
 

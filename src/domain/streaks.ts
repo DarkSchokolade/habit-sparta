@@ -29,6 +29,24 @@ export function isHabitScheduledOn(habit: Habit, dateKey: DateKey): boolean {
   return habit.schedule.days.includes(getWeekday(dateKey));
 }
 
+export function isHabitPausedOn(habit: Habit, dateKey: DateKey): boolean {
+  const periods = habit.pausedPeriods;
+  if (!periods || periods.length === 0) return false;
+  return periods.some(
+    (period) => dateKey >= period.start && (period.end === undefined || dateKey < period.end),
+  );
+}
+
+export function isHabitActiveOn(
+  habit: Habit,
+  dateKey: DateKey,
+  entry?: HabitLogEntry,
+): boolean {
+  if ((entry?.value ?? 0) > 0) return true;
+  if (habit.createdAt > dateKey) return false;
+  return !isHabitPausedOn(habit, dateKey);
+}
+
 export function formatScheduleLabel(schedule: HabitSchedule): string {
   if (schedule.kind === 'daily') return 'Every day';
   if (schedule.days.length === 0) return 'No days';
@@ -86,31 +104,40 @@ export function calculateHabitStats(
     };
   }
 
-  // 1. Current streak (walk backward from today to effectiveStart)
+  // 1. Current streak (walk backward from today to effectiveStart; 0 while paused)
   let currentStreak = 0;
   const totalSpanDays = diffDays(effectiveStart, todayKey);
-  for (let offset = 0; offset <= totalSpanDays; offset++) {
-    const cursor = addDays(todayKey, -offset);
-    if (!isHabitScheduledOn(habit, cursor)) {
-      continue;
-    }
-    const completed = isHabitCompletedOn(habit, logs[makeLogKey(habit.id, cursor)]);
-    if (completed) {
-      currentStreak += 1;
-    } else if (offset === 0) {
-      // Today is scheduled and still in progress — keep prior streak intact until midnight.
-      continue;
-    } else {
-      break;
+  if (!habit.archived) {
+    for (let offset = 0; offset <= totalSpanDays; offset++) {
+      const cursor = addDays(todayKey, -offset);
+      if (!isHabitScheduledOn(habit, cursor)) {
+        continue;
+      }
+      if (isHabitPausedOn(habit, cursor)) {
+        break;
+      }
+      const completed = isHabitCompletedOn(habit, logs[makeLogKey(habit.id, cursor)]);
+      if (completed) {
+        currentStreak += 1;
+      } else if (offset === 0) {
+        // Today is scheduled and still in progress — keep prior streak intact until midnight.
+        continue;
+      } else {
+        break;
+      }
     }
   }
 
-  // 2. Best streak (walk forward chronologically)
+  // 2. Best streak (walk forward chronologically; paused gaps do not bridge streaks)
   let bestStreak = 0;
   let running = 0;
   for (let offset = 0; offset <= totalSpanDays; offset++) {
     const cursor = addDays(effectiveStart, offset);
     if (!isHabitScheduledOn(habit, cursor)) {
+      continue;
+    }
+    if (isHabitPausedOn(habit, cursor)) {
+      running = 0;
       continue;
     }
     if (isHabitCompletedOn(habit, logs[makeLogKey(habit.id, cursor)])) {
@@ -132,7 +159,7 @@ export function calculateHabitStats(
     }
   }
 
-  // 4. 30-day adherence across scheduled days within [max(effectiveStart, today - 29), today]
+  // 4. 30-day adherence across active scheduled days within [max(effectiveStart, today - 29), today]
   const rollingStart = addDays(todayKey, -29);
   const adherenceStart = effectiveStart > rollingStart ? effectiveStart : rollingStart;
   const adherenceSpan = diffDays(adherenceStart, todayKey);
@@ -140,7 +167,7 @@ export function calculateHabitStats(
   let completedScheduled30d = 0;
   for (let offset = 0; offset <= adherenceSpan; offset++) {
     const cursor = addDays(adherenceStart, offset);
-    if (!isHabitScheduledOn(habit, cursor)) continue;
+    if (!isHabitScheduledOn(habit, cursor) || isHabitPausedOn(habit, cursor)) continue;
     scheduledDays30d += 1;
     if (isHabitCompletedOn(habit, logs[makeLogKey(habit.id, cursor)])) {
       completedScheduled30d += 1;

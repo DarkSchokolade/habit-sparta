@@ -1,11 +1,24 @@
-import { useMemo } from 'react';
-import { Award, Calendar, CheckCircle2, Flame, Pencil, Trophy, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  Award,
+  Calendar,
+  CheckCircle2,
+  Flame,
+  Pause,
+  Pencil,
+  Play,
+  Trash2,
+  Trophy,
+  X,
+} from 'lucide-react';
 import { buildHabitHeatmap } from '../../domain/heatmap';
 import { calculateHabitStats, formatScheduleLabel } from '../../domain/streaks';
 import { useHabits } from '../../state/HabitContext';
+import type { Habit, HabitLogEntry, DateKey } from '../../types/habit';
 import { getHabitColor } from '../../utils/colors';
 import { formatExactNumber } from '../../utils/numbers';
 import { HabitIcon } from '../common/HabitIcon';
+import { DeleteConfirmPanel } from '../habits/DeleteConfirmPanel';
 import { ConsistencyHeatmap } from './ConsistencyHeatmap';
 import { MilestoneGrid } from './MilestoneGrid';
 
@@ -17,6 +30,9 @@ export function HabitDetailSheet() {
     selectedHabitId,
     setSelectedHabitId,
     openEditModal,
+    pauseHabit,
+    resumeHabit,
+    deleteHabit,
   } = useHabits();
 
   const habit = useMemo(
@@ -24,17 +40,55 @@ export function HabitDetailSheet() {
     [habits, selectedHabitId],
   );
 
+  if (!habit) return null;
+
+  return (
+    <HabitDetailContent
+      key={habit.id}
+      habit={habit}
+      logs={logs}
+      todayKey={todayKey}
+      onClose={() => setSelectedHabitId(null)}
+      onEdit={() => openEditModal(habit)}
+      onPause={() => pauseHabit(habit.id)}
+      onResume={() => resumeHabit(habit.id)}
+      onDelete={() => deleteHabit(habit.id)}
+    />
+  );
+}
+
+interface HabitDetailContentProps {
+  habit: Habit;
+  logs: Record<string, HabitLogEntry>;
+  todayKey: DateKey;
+  onClose: () => void;
+  onEdit: () => void;
+  onPause: () => void;
+  onResume: () => void;
+  onDelete: () => void;
+}
+
+function HabitDetailContent({
+  habit,
+  logs,
+  todayKey,
+  onClose,
+  onEdit,
+  onPause,
+  onResume,
+  onDelete,
+}: HabitDetailContentProps) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
   const stats = useMemo(
-    () => (habit ? calculateHabitStats(habit, logs, todayKey) : null),
+    () => calculateHabitStats(habit, logs, todayKey),
     [habit, logs, todayKey],
   );
 
   const heatmapWeeks = useMemo(
-    () => (habit ? buildHabitHeatmap(habit, logs, todayKey, 24) : []),
+    () => buildHabitHeatmap(habit, logs, todayKey, 24),
     [habit, logs, todayKey],
   );
-
-  if (!habit || !stats) return null;
 
   const color = getHabitColor(habit.color);
   const targetSummary =
@@ -49,7 +103,7 @@ export function HabitDetailSheet() {
       aria-labelledby="detail-habit-title"
       className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget) setSelectedHabitId(null);
+        if (e.target === e.currentTarget) onClose();
       }}
     >
       <div className="w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-white/10 bg-[#121216] p-5 shadow-2xl space-y-5">
@@ -66,12 +120,19 @@ export function HabitDetailSheet() {
               <HabitIcon icon={habit.icon} className="h-6 w-6" color={color.hex} />
             </div>
             <div className="min-w-0">
-              <h2
-                id="detail-habit-title"
-                className="truncate text-lg font-semibold text-white"
-              >
-                {habit.name}
-              </h2>
+              <div className="flex items-center gap-2 min-w-0">
+                <h2
+                  id="detail-habit-title"
+                  className="truncate text-lg font-semibold text-white"
+                >
+                  {habit.name}
+                </h2>
+                {habit.archived && (
+                  <span className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+                    Paused
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-zinc-400">
                 {formatScheduleLabel(habit.schedule)} · {targetSummary}
               </p>
@@ -81,7 +142,7 @@ export function HabitDetailSheet() {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => openEditModal(habit)}
+              onClick={onEdit}
               aria-label={`Edit ${habit.name}`}
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.05] px-3 text-xs font-medium text-zinc-200 hover:bg-white/[0.1]"
             >
@@ -90,7 +151,7 @@ export function HabitDetailSheet() {
             </button>
             <button
               type="button"
-              onClick={() => setSelectedHabitId(null)}
+              onClick={onClose}
               aria-label="Close habit details"
               className="flex h-9 w-9 items-center justify-center rounded-xl text-zinc-400 hover:bg-white/8 hover:text-white"
             >
@@ -167,6 +228,49 @@ export function HabitDetailSheet() {
             </h3>
           </div>
           <MilestoneGrid bestStreak={stats.bestStreak} colorId={habit.color} />
+        </section>
+
+        {/* Lifecycle Actions (Pause/Resume & Delete) */}
+        <section className="border-t border-white/8 pt-4 space-y-3">
+          {confirmDelete ? (
+            <DeleteConfirmPanel
+              habitName={habit.name}
+              onConfirm={onDelete}
+              onCancel={() => setConfirmDelete(false)}
+            />
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {habit.archived ? (
+                <button
+                  type="button"
+                  onClick={onResume}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-3.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition-colors"
+                >
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  Resume Habit
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onPause}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-xs font-medium text-zinc-200 hover:bg-white/[0.08] transition-colors"
+                >
+                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                  Pause Habit
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                aria-label={`Delete ${habit.name} permanently`}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 transition-colors"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Delete
+              </button>
+            </div>
+          )}
         </section>
       </div>
     </div>

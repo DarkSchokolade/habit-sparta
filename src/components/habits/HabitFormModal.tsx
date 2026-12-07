@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Archive, Trash2, X } from 'lucide-react';
+import { Pause, Play, Trash2, X } from 'lucide-react';
 import { useHabits } from '../../state/HabitContext';
 import type { Habit, HabitColorId, HabitDraft, Weekday } from '../../types/habit';
 import { HABIT_COLOR_LIST } from '../../utils/colors';
@@ -12,6 +12,7 @@ import {
   type NumericUnitPreset,
 } from '../../utils/presets';
 import { HabitIcon } from '../common/HabitIcon';
+import { DeleteConfirmPanel } from './DeleteConfirmPanel';
 
 export function HabitFormModal() {
   const {
@@ -19,7 +20,8 @@ export function HabitFormModal() {
     closeFormModal,
     createHabit,
     updateHabit,
-    archiveHabit,
+    pauseHabit,
+    resumeHabit,
     deleteHabit,
   } = useHabits();
 
@@ -32,7 +34,8 @@ export function HabitFormModal() {
       closeFormModal={closeFormModal}
       createHabit={createHabit}
       updateHabit={updateHabit}
-      archiveHabit={archiveHabit}
+      pauseHabit={pauseHabit}
+      resumeHabit={resumeHabit}
       deleteHabit={deleteHabit}
     />
   );
@@ -43,7 +46,8 @@ interface HabitFormDialogProps {
   closeFormModal: () => void;
   createHabit: (draft: HabitDraft) => Habit;
   updateHabit: (habitId: string, draft: HabitDraft) => void;
-  archiveHabit: (habitId: string) => void;
+  pauseHabit: (habitId: string) => void;
+  resumeHabit: (habitId: string) => void;
   deleteHabit: (habitId: string) => void;
 }
 
@@ -52,7 +56,8 @@ function HabitFormDialog({
   closeFormModal,
   createHabit,
   updateHabit,
-  archiveHabit,
+  pauseHabit,
+  resumeHabit,
   deleteHabit,
 }: HabitFormDialogProps) {
   const [name, setName] = useState(() => editingHabit?.name ?? '');
@@ -451,61 +456,79 @@ function HabitFormDialog({
             </p>
           )}
 
-          <div className="flex items-center justify-between gap-2 pt-2">
-            {editingHabit ? (
-              <div className="flex items-center gap-1.5">
+          {editingHabit && confirmDelete ? (
+            <div className="pt-2">
+              <DeleteConfirmPanel
+                habitName={editingHabit.name}
+                onConfirm={() => {
+                  deleteHabit(editingHabit.id);
+                  closeFormModal();
+                }}
+                onCancel={() => setConfirmDelete(false)}
+              />
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 pt-2">
+              {editingHabit ? (
+                <div className="flex items-center gap-1.5">
+                  {editingHabit.archived ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resumeHabit(editingHabit.id);
+                        closeFormModal();
+                      }}
+                      title="Resume habit on Today checklist"
+                      className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                    >
+                      <Play className="h-4 w-4" aria-hidden="true" />
+                      Resume
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        pauseHabit(editingHabit.id);
+                        closeFormModal();
+                      }}
+                      title="Pause habit (keeps history)"
+                      className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs font-medium text-zinc-300 hover:bg-white/[0.08]"
+                    >
+                      <Pause className="h-4 w-4" aria-hidden="true" />
+                      Pause
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    aria-label={`Delete ${editingHabit.name} permanently`}
+                    className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs font-semibold text-rose-400 hover:bg-rose-500/10 transition-colors"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    Delete
+                  </button>
+                </div>
+              ) : (
+                <div />
+              )}
+
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    archiveHabit(editingHabit.id);
-                    closeFormModal();
-                  }}
-                  title="Archive habit (keeps history)"
-                  className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-xs font-medium text-zinc-300 hover:bg-white/[0.08]"
+                  onClick={closeFormModal}
+                  className="h-11 rounded-xl px-4 text-sm font-medium text-zinc-400 hover:text-white"
                 >
-                  <Archive className="h-4 w-4" aria-hidden="true" />
-                  Archive
+                  Cancel
                 </button>
                 <button
-                  type="button"
-                  onClick={() => {
-                    if (!confirmDelete) {
-                      setConfirmDelete(true);
-                      return;
-                    }
-                    deleteHabit(editingHabit.id);
-                    closeFormModal();
-                  }}
-                  className={`inline-flex h-11 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
-                    confirmDelete
-                      ? 'border-rose-500 bg-rose-500/20 text-rose-200'
-                      : 'border-white/10 bg-white/[0.04] text-rose-400 hover:bg-rose-500/10'
-                  }`}
+                  type="submit"
+                  className="h-11 rounded-xl bg-white px-5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200 active:scale-[0.98] transition-all"
                 >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                  {confirmDelete ? 'Confirm?' : 'Delete'}
+                  {editingHabit ? 'Save' : 'Create'}
                 </button>
               </div>
-            ) : (
-              <div />
-            )}
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={closeFormModal}
-                className="h-11 rounded-xl px-4 text-sm font-medium text-zinc-400 hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="h-11 rounded-xl bg-white px-5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200 active:scale-[0.98] transition-all"
-              >
-                {editingHabit ? 'Save' : 'Create'}
-              </button>
             </div>
-          </div>
+          )}
         </form>
       </div>
     </div>

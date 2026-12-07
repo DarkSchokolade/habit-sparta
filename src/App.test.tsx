@@ -168,4 +168,106 @@ describe('Habit Sparta app flows', () => {
     await user.click(screen.getByRole('button', { name: /increase meditation by 5/i }));
     expect(screen.getByText('5 / 45 mins')).toBeInTheDocument();
   });
+
+  it('pauses a habit while preserving Progress heatmap & stats, resumes it, and enforces 2-step delete confirmation', async () => {
+    const user = userEvent.setup();
+    render(<App repository={new MemoryRepository()} initialToday="2026-12-05" />);
+
+    // Create Cold Shower and log Yesterday (2026-12-04) + Today (2026-12-05)
+    await user.click(screen.getByRole('button', { name: /create custom habit/i }));
+    await user.type(screen.getByLabelText(/habit name/i), 'Cold Shower');
+    await user.click(screen.getByRole('button', { name: /^create$/i }));
+
+    await user.click(screen.getByRole('button', { name: '2026-12-04' }));
+    await user.click(screen.getByRole('button', { name: /mark cold shower complete/i }));
+    await user.click(screen.getByRole('button', { name: '2026-12-05' }));
+    await user.click(screen.getByRole('button', { name: /mark cold shower complete/i }));
+
+    // Pause from Library 1-tap Pause button
+    await user.click(screen.getByRole('button', { name: /library/i }));
+    await user.click(screen.getByRole('button', { name: /pause cold shower/i }));
+    expect(screen.getByText(/paused habits \(1\)/i)).toBeInTheDocument();
+
+    // Today shows "All habits are paused" instead of first-time onboarding
+    await user.click(screen.getByRole('button', { name: /^today$/i }));
+    expect(screen.getByText(/all habits are paused/i)).toBeInTheDocument();
+    expect(screen.queryByText(/create your first habit/i)).not.toBeInTheDocument();
+
+    // Progress preserves Total Check-ins (2), Overall Heatmap, and lists Cold Shower under Paused Habits
+    await user.click(screen.getByRole('button', { name: /^progress$/i }));
+    expect(screen.getByText(/overall consistency heatmap/i)).toBeInTheDocument();
+    const checkinsCard = screen.getByText(/total check-ins/i).parentElement;
+    expect(checkinsCard).not.toBeNull();
+    expect(within(checkinsCard!).getByText('2')).toBeInTheDocument();
+
+    const pausedSection = screen.getByLabelText(/paused habit history/i);
+    expect(within(pausedSection).getByText('Cold Shower')).toBeInTheDocument();
+    expect(within(pausedSection).getByText(/2 done/i)).toBeInTheDocument();
+
+    // Open HabitDetailSheet from Progress Paused Habits and inspect + Resume
+    await user.click(within(pausedSection).getByRole('button', { name: /cold shower/i }));
+    const detailDialog = screen.getByRole('dialog');
+    expect(within(detailDialog).getByText('Paused')).toBeInTheDocument();
+    expect(within(detailDialog).getByText(/best streak/i)).toBeInTheDocument();
+    await user.click(within(detailDialog).getByRole('button', { name: /resume habit/i }));
+    expect(within(detailDialog).queryByText('Paused')).not.toBeInTheDocument();
+    expect(within(detailDialog).getByRole('button', { name: /pause habit/i })).toBeInTheDocument();
+    await user.click(within(detailDialog).getByRole('button', { name: /close habit details/i }));
+
+    // Verify resumed on Today
+    await user.click(screen.getByRole('button', { name: /^today$/i }));
+    expect(screen.getByText('Cold Shower')).toBeInTheDocument();
+
+    // Pause again from Library, test 2-step delete cancel & confirm
+    await user.click(screen.getByRole('button', { name: /library/i }));
+    await user.click(screen.getByRole('button', { name: /pause cold shower/i }));
+    await user.click(screen.getByRole('button', { name: /delete cold shower permanently/i }));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(screen.getByText(/all check-ins, heatmap history, and milestone badges will be erased/i)).toBeInTheDocument();
+
+    // Cancel keeps habit intact
+    await user.click(screen.getByRole('button', { name: /^cancel$/i }));
+    expect(screen.getByText('Cold Shower')).toBeInTheDocument();
+
+    // Confirm Delete permanently removes habit and all logs
+    await user.click(screen.getByRole('button', { name: /delete cold shower permanently/i }));
+    await user.click(screen.getByRole('button', { name: /confirm delete/i }));
+    expect(screen.queryByText('Cold Shower')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^progress$/i }));
+    expect(screen.getByText(/no progress data yet/i)).toBeInTheDocument();
+  });
+
+  it('supports 2-step delete from HabitDetailSheet and Edit Habit modal and resumes paused presets', async () => {
+    const user = userEvent.setup();
+    render(<App repository={new MemoryRepository()} initialToday="2026-12-05" />);
+
+    await user.click(screen.getByRole('button', { name: /load pack \(4\)/i }));
+
+    // Delete from HabitDetailSheet with 2-step confirmation
+    await user.click(screen.getByRole('button', { name: /^10k daily steps/i }));
+    const detailDialog = screen.getByRole('dialog');
+    await user.click(within(detailDialog).getByRole('button', { name: /delete 10k daily steps permanently/i }));
+    expect(within(detailDialog).getByRole('alertdialog')).toBeInTheDocument();
+    await user.click(within(detailDialog).getByRole('button', { name: /confirm delete/i }));
+    expect(screen.queryByText('10k Daily Steps')).not.toBeInTheDocument();
+
+    // Delete from Edit Habit modal with 2-step confirmation
+    await user.click(screen.getByRole('button', { name: /^hydrate/i }));
+    await user.click(screen.getByRole('button', { name: /edit hydrate/i }));
+    const editDialog = screen.getAllByRole('dialog').at(-1)!;
+    await user.click(within(editDialog).getByRole('button', { name: /delete hydrate permanently/i }));
+    expect(within(editDialog).getByRole('alertdialog')).toBeInTheDocument();
+    await user.click(within(editDialog).getByRole('button', { name: /confirm delete/i }));
+    expect(screen.queryByText('Hydrate')).not.toBeInTheDocument();
+
+    // Pause Deep Reading and resume it directly via Starter Presets without duplicating
+    await user.click(screen.getByRole('button', { name: /library/i }));
+    await user.click(screen.getByRole('button', { name: /pause deep reading/i }));
+    expect(screen.getByText(/paused · tap to resume/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /deep reading paused · tap to resume/i }));
+    expect(screen.queryByText(/paused habits/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText('Deep Reading').length).toBeGreaterThanOrEqual(1);
+  });
 });

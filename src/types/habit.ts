@@ -19,6 +19,11 @@ export type HabitTarget =
   | { kind: 'boolean' }
   | { kind: 'numeric'; target: number; unit: string; step: number };
 
+export interface PausedPeriod {
+  start: DateKey;
+  end?: DateKey;
+}
+
 export interface Habit {
   id: string;
   name: string;
@@ -28,6 +33,7 @@ export interface Habit {
   target: HabitTarget;
   createdAt: DateKey;
   archived: boolean;
+  pausedPeriods?: PausedPeriod[];
   order: number;
   updatedAt: string;
 }

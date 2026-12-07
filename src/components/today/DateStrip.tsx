@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { isHabitCompletedOn, isHabitScheduledOn } from '../../domain/streaks';
+import { isHabitActiveOn, isHabitCompletedOn, isHabitScheduledOn } from '../../domain/streaks';
 import { makeLogKey, type DateKey, type Habit, type HabitLogEntry } from '../../types/habit';
 import { WEEKDAY_LETTER, addDays, diffDays, formatDisplayDate, parseDateKey } from '../../utils/dates';
 
@@ -84,7 +84,9 @@ export function DateStrip({
           const isToday = dateKey === todayKey;
 
           const scheduled = habits.filter(
-            (h) => h.createdAt <= dateKey && isHabitScheduledOn(h, dateKey),
+            (h) =>
+              isHabitActiveOn(h, dateKey, logs[makeLogKey(h.id, dateKey)]) &&
+              isHabitScheduledOn(h, dateKey),
           );
           const completedCount = scheduled.filter((h) =>
             isHabitCompletedOn(h, logs[makeLogKey(h.id, dateKey)]),

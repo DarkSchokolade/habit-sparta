@@ -1,5 +1,14 @@
-import { useMemo } from 'react';
-import { Award, CheckCircle2, ChevronRight, Flame, TrendingUp, Trophy } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  Award,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Flame,
+  Pause,
+  TrendingUp,
+  Trophy,
+} from 'lucide-react';
 import { buildOverallHeatmap } from '../../domain/heatmap';
 import {
   calculateHabitStats,
@@ -13,7 +22,9 @@ import { ConsistencyHeatmap } from './ConsistencyHeatmap';
 
 export function ProgressView() {
   const {
+    habits,
     activeHabits,
+    pausedHabits,
     logs,
     todayKey,
     setSelectedHabitId,
@@ -21,7 +32,9 @@ export function ProgressView() {
     openCreateModal,
   } = useHabits();
 
-  const habitSummaries = useMemo(
+  const [pausedCollapsed, setPausedCollapsed] = useState(false);
+
+  const activeSummaries = useMemo(
     () =>
       activeHabits.map((habit) => ({
         habit,
@@ -30,9 +43,18 @@ export function ProgressView() {
     [activeHabits, logs, todayKey],
   );
 
+  const pausedSummaries = useMemo(
+    () =>
+      pausedHabits.map((habit) => ({
+        habit,
+        stats: calculateHabitStats(habit, logs, todayKey),
+      })),
+    [pausedHabits, logs, todayKey],
+  );
+
   const overallWeeks = useMemo(
-    () => buildOverallHeatmap(activeHabits, logs, todayKey, 24),
-    [activeHabits, logs, todayKey],
+    () => buildOverallHeatmap(habits, logs, todayKey, 24),
+    [habits, logs, todayKey],
   );
 
   const totals = useMemo(() => {
@@ -43,8 +65,11 @@ export function ProgressView() {
     let adherenceSum = 0;
     let adherenceCount = 0;
 
-    for (const { stats } of habitSummaries) {
+    for (const { stats } of activeSummaries) {
       if (stats.currentStreak > bestCurrent) bestCurrent = stats.currentStreak;
+    }
+
+    for (const { stats } of [...activeSummaries, ...pausedSummaries]) {
       if (stats.bestStreak > bestEver) bestEver = stats.bestStreak;
       totalDone += stats.totalCompletions;
       totalBadges += getUnlockedMilestones(stats.bestStreak).length;
@@ -61,9 +86,9 @@ export function ProgressView() {
       totalBadges,
       avgAdherence: adherenceCount > 0 ? Math.round(adherenceSum / adherenceCount) : 0,
     };
-  }, [habitSummaries]);
+  }, [activeSummaries, pausedSummaries]);
 
-  if (activeHabits.length === 0) {
+  if (habits.length === 0) {
     return (
       <div className="rounded-3xl border border-white/10 bg-[#121216] p-6 text-center">
         <p className="text-base font-semibold text-white">No Progress Data Yet</p>
@@ -164,65 +189,143 @@ export function ProgressView() {
       </section>
 
       {/* Per-Habit Breakdown */}
-      <section aria-label="Habit streaks and milestones" className="space-y-2.5">
-        <div className="flex items-center justify-between px-1">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            Habit Breakdown (Tap for Heatmap &amp; Badges)
-          </h2>
-        </div>
+      {activeSummaries.length > 0 && (
+        <section aria-label="Habit streaks and milestones" className="space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              Habit Breakdown (Tap for Heatmap &amp; Badges)
+            </h2>
+          </div>
 
-        {habitSummaries.map(({ habit, stats }) => {
-          const color = getHabitColor(habit.color);
-          const unlocked = getUnlockedMilestones(stats.bestStreak);
+          {activeSummaries.map(({ habit, stats }) => {
+            const color = getHabitColor(habit.color);
+            const unlocked = getUnlockedMilestones(stats.bestStreak);
 
-          return (
-            <button
-              key={habit.id}
-              type="button"
-              onClick={() => setSelectedHabitId(habit.id)}
-              className="flex w-full items-center justify-between gap-3 rounded-2xl border border-white/8 bg-[#121216] p-3.5 text-left hover:border-white/18 hover:bg-[#17171D] transition-all"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <div
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-                  style={{
-                    backgroundColor: `rgba(${color.rgb}, 0.14)`,
-                    color: color.hex,
-                  }}
-                >
-                  <HabitIcon icon={habit.icon} className="h-5 w-5" color={color.hex} />
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-white">
-                    {habit.name}
-                  </p>
-                  <p className="mt-0.5 text-xs text-zinc-400">
-                    {formatScheduleLabel(habit.schedule)} · {stats.adherence30d}% 30d ·{' '}
-                    {unlocked.length} badge{unlocked.length === 1 ? '' : 's'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-3">
-                <div className="text-right tabular-nums">
-                  <p
-                    className="flex items-center justify-end gap-1 text-sm font-bold"
-                    style={{ color: stats.currentStreak > 0 ? color.hex : '#A1A1AA' }}
+            return (
+              <button
+                key={habit.id}
+                type="button"
+                onClick={() => setSelectedHabitId(habit.id)}
+                className="flex w-full items-center justify-between gap-3 rounded-2xl border border-white/8 bg-[#121216] p-3.5 text-left hover:border-white/18 hover:bg-[#17171D] transition-all"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                    style={{
+                      backgroundColor: `rgba(${color.rgb}, 0.14)`,
+                      color: color.hex,
+                    }}
                   >
-                    <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-                    {stats.currentStreak}d
-                  </p>
-                  <p className="flex items-center justify-end gap-1 text-[11px] text-zinc-500">
-                    <Trophy className="h-3 w-3" aria-hidden="true" />
-                    Best {stats.bestStreak}d
-                  </p>
+                    <HabitIcon icon={habit.icon} className="h-5 w-5" color={color.hex} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-white">
+                      {habit.name}
+                    </p>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      {formatScheduleLabel(habit.schedule)} · {stats.adherence30d}% 30d ·{' '}
+                      {unlocked.length} badge{unlocked.length === 1 ? '' : 's'}
+                    </p>
+                  </div>
                 </div>
-                <ChevronRight className="h-4 w-4 text-zinc-500" aria-hidden="true" />
-              </div>
-            </button>
-          );
-        })}
-      </section>
+
+                <div className="flex shrink-0 items-center gap-3">
+                  <div className="text-right tabular-nums">
+                    <p
+                      className="flex items-center justify-end gap-1 text-sm font-bold"
+                      style={{ color: stats.currentStreak > 0 ? color.hex : '#A1A1AA' }}
+                    >
+                      <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+                      {stats.currentStreak}d
+                    </p>
+                    <p className="flex items-center justify-end gap-1 text-[11px] text-zinc-500">
+                      <Trophy className="h-3 w-3" aria-hidden="true" />
+                      Best {stats.bestStreak}d
+                    </p>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-zinc-500" aria-hidden="true" />
+                </div>
+              </button>
+            );
+          })}
+        </section>
+      )}
+
+      {/* Paused Habits Breakdown (Preserved History) */}
+      {pausedSummaries.length > 0 && (
+        <section aria-label="Paused habit history" className="space-y-2.5">
+          <button
+            type="button"
+            onClick={() => setPausedCollapsed((c) => !c)}
+            aria-expanded={!pausedCollapsed}
+            className="flex w-full items-center justify-between rounded-xl border border-white/6 bg-white/[0.02] px-3.5 py-2.5 text-xs font-semibold uppercase tracking-wider text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200 transition-colors"
+          >
+            <span className="flex items-center gap-1.5">
+              <Pause className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              Paused Habits ({pausedSummaries.length})
+            </span>
+            {pausedCollapsed ? (
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+
+          {!pausedCollapsed && (
+            <div className="space-y-2.5">
+              {pausedSummaries.map(({ habit, stats }) => {
+                const color = getHabitColor(habit.color);
+                const unlocked = getUnlockedMilestones(stats.bestStreak);
+
+                return (
+                  <button
+                    key={habit.id}
+                    type="button"
+                    onClick={() => setSelectedHabitId(habit.id)}
+                    className="flex w-full items-center justify-between gap-3 rounded-2xl border border-white/8 bg-[#121216]/85 p-3.5 text-left hover:border-white/18 hover:bg-[#17171D] transition-all"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl opacity-80"
+                        style={{
+                          backgroundColor: `rgba(${color.rgb}, 0.14)`,
+                          color: color.hex,
+                        }}
+                      >
+                        <HabitIcon icon={habit.icon} className="h-5 w-5" color={color.hex} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <p className="truncate text-sm font-semibold text-zinc-200">
+                            {habit.name}
+                          </p>
+                          <span className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+                            Paused
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-zinc-400">
+                          {formatScheduleLabel(habit.schedule)} · {stats.totalCompletions} done ·{' '}
+                          {unlocked.length} badge{unlocked.length === 1 ? '' : 's'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-3">
+                      <div className="text-right tabular-nums">
+                        <p className="flex items-center justify-end gap-1 text-xs font-semibold text-zinc-300">
+                          <Trophy className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                          Best {stats.bestStreak}d
+                        </p>
+                      </div>
+                      <ChevronRight className="h-4 w-4 text-zinc-500" aria-hidden="true" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
 import {
   calculateHabitStats,
   detectNewlyUnlockedMilestone,
+  isHabitCompletedOn,
   type MilestoneDefinition,
 } from '../domain/streaks';
 import {
@@ -26,8 +27,9 @@ import {
   type HabitColorId,
   type HabitDraft,
   type HabitLogEntry,
+  type PausedPeriod,
 } from '../types/habit';
-import { getTodayDateKey } from '../utils/dates';
+import { addDays, getTodayDateKey } from '../utils/dates';
 import { clampNonNegativeInt } from '../utils/numbers';
 import type { HabitPreset } from '../utils/presets';
 
@@ -51,7 +53,8 @@ type DataAction =
   | { type: 'CREATE_HABIT'; habit: Habit }
   | { type: 'CREATE_MANY_HABITS'; habits: Habit[] }
   | { type: 'UPDATE_HABIT'; habitId: string; draft: HabitDraft; nowIso: string }
-  | { type: 'SET_ARCHIVED'; habitId: string; archived: boolean; nowIso: string }
+  | { type: 'PAUSE_HABIT'; habitId: string; todayKey: DateKey; nowIso: string }
+  | { type: 'RESUME_HABIT'; habitId: string; todayKey: DateKey; nowIso: string }
   | { type: 'DELETE_HABIT'; habitId: string }
   | { type: 'REORDER_HABIT'; habitId: string; direction: 'up' | 'down' }
   | { type: 'RESET_ALL' };
@@ -118,14 +121,49 @@ function dataReducer(state: DataState, action: DataAction): DataState {
         ),
       };
 
-    case 'SET_ARCHIVED':
+    case 'PAUSE_HABIT':
       return {
         ...state,
-        habits: state.habits.map((h) =>
-          h.id === action.habitId
-            ? { ...h, archived: action.archived, updatedAt: action.nowIso }
-            : h,
-        ),
+        habits: state.habits.map((h) => {
+          if (h.id !== action.habitId || h.archived) return h;
+          const todayEntry = state.logs[makeLogKey(h.id, action.todayKey)];
+          const pauseStart = isHabitCompletedOn(h, todayEntry)
+            ? addDays(action.todayKey, 1)
+            : action.todayKey;
+          const existing = h.pausedPeriods ?? [];
+          const hasOpen = existing.some((p) => p.end === undefined);
+          return {
+            ...h,
+            archived: true,
+            pausedPeriods: hasOpen ? existing : [...existing, { start: pauseStart }],
+            updatedAt: action.nowIso,
+          };
+        }),
+      };
+
+    case 'RESUME_HABIT':
+      return {
+        ...state,
+        habits: state.habits.map((h) => {
+          if (h.id !== action.habitId) return h;
+          const existing = h.pausedPeriods ?? [];
+          const nextPeriods: PausedPeriod[] = [];
+          for (const period of existing) {
+            if (period.end === undefined) {
+              if (action.todayKey > period.start) {
+                nextPeriods.push({ start: period.start, end: action.todayKey });
+              }
+            } else {
+              nextPeriods.push(period);
+            }
+          }
+          return {
+            ...h,
+            archived: false,
+            pausedPeriods: nextPeriods.length > 0 ? nextPeriods : undefined,
+            updatedAt: action.nowIso,
+          };
+        }),
       };
 
     case 'DELETE_HABIT': {
@@ -167,7 +205,7 @@ function dataReducer(state: DataState, action: DataAction): DataState {
 interface HabitContextValue {
   habits: Habit[];
   activeHabits: Habit[];
-  archivedHabits: Habit[];
+  pausedHabits: Habit[];
   logs: Record<string, HabitLogEntry>;
   todayKey: DateKey;
   selectedDate: DateKey;
@@ -188,8 +226,8 @@ interface HabitContextValue {
   setNumericHabitValue: (habitId: string, value: number, date?: DateKey) => void;
   createHabit: (draft: HabitDraft) => Habit;
   updateHabit: (habitId: string, draft: HabitDraft) => void;
-  archiveHabit: (habitId: string) => void;
-  restoreHabit: (habitId: string) => void;
+  pauseHabit: (habitId: string) => void;
+  resumeHabit: (habitId: string) => void;
   deleteHabit: (habitId: string) => void;
   reorderHabit: (habitId: string, direction: 'up' | 'down') => void;
   applyPresetHabits: (presets: HabitPreset[]) => number;
@@ -340,7 +378,7 @@ export function HabitProvider({
   const toggleBooleanHabit = useCallback(
     (habitId: string, date: DateKey = selectedDate) => {
       const habit = stateRef.current.habits.find((h) => h.id === habitId);
-      if (!habit || date > todayKey) return;
+      if (!habit || habit.archived || date > todayKey) return;
       const current = stateRef.current.logs[makeLogKey(habitId, date)]?.value ?? 0;
       const next = current >= 1 ? 0 : 1;
       updateLogAndCheckMilestone(habit, date, next);
@@ -351,7 +389,7 @@ export function HabitProvider({
   const setNumericHabitValue = useCallback(
     (habitId: string, value: number, date: DateKey = selectedDate) => {
       const habit = stateRef.current.habits.find((h) => h.id === habitId);
-      if (!habit || date > todayKey) return;
+      if (!habit || habit.archived || date > todayKey) return;
       updateLogAndCheckMilestone(habit, date, value);
     },
     [selectedDate, todayKey, updateLogAndCheckMilestone],
@@ -360,7 +398,7 @@ export function HabitProvider({
   const incrementNumericHabit = useCallback(
     (habitId: string, delta: number, date: DateKey = selectedDate) => {
       const habit = stateRef.current.habits.find((h) => h.id === habitId);
-      if (!habit || date > todayKey) return;
+      if (!habit || habit.archived || date > todayKey) return;
       const current = stateRef.current.logs[makeLogKey(habitId, date)]?.value ?? 0;
       updateLogAndCheckMilestone(habit, date, Math.max(0, current + delta));
     },
@@ -401,29 +439,28 @@ export function HabitProvider({
     [commitAction],
   );
 
-  const archiveHabit = useCallback(
+  const pauseHabit = useCallback(
     (habitId: string) => {
       commitAction({
-        type: 'SET_ARCHIVED',
+        type: 'PAUSE_HABIT',
         habitId,
-        archived: true,
+        todayKey,
         nowIso: new Date().toISOString(),
       });
-      setSelectedHabitId((prev) => (prev === habitId ? null : prev));
     },
-    [commitAction],
+    [commitAction, todayKey],
   );
 
-  const restoreHabit = useCallback(
+  const resumeHabit = useCallback(
     (habitId: string) => {
       commitAction({
-        type: 'SET_ARCHIVED',
+        type: 'RESUME_HABIT',
         habitId,
-        archived: false,
+        todayKey,
         nowIso: new Date().toISOString(),
       });
     },
-    [commitAction],
+    [commitAction, todayKey],
   );
 
   const deleteHabit = useCallback(
@@ -509,7 +546,7 @@ export function HabitProvider({
     [state.habits],
   );
 
-  const archivedHabits = useMemo(
+  const pausedHabits = useMemo(
     () => state.habits.filter((h) => h.archived).sort((a, b) => a.order - b.order),
     [state.habits],
   );
@@ -518,7 +555,7 @@ export function HabitProvider({
     () => ({
       habits: state.habits,
       activeHabits,
-      archivedHabits,
+      pausedHabits,
       logs: state.logs,
       todayKey,
       selectedDate,
@@ -539,8 +576,8 @@ export function HabitProvider({
       setNumericHabitValue,
       createHabit,
       updateHabit,
-      archiveHabit,
-      restoreHabit,
+      pauseHabit,
+      resumeHabit,
       deleteHabit,
       reorderHabit,
       applyPresetHabits,
@@ -552,7 +589,7 @@ export function HabitProvider({
       state.habits,
       state.logs,
       activeHabits,
-      archivedHabits,
+      pausedHabits,
       todayKey,
       selectedDate,
       setSelectedDate,
@@ -566,8 +603,8 @@ export function HabitProvider({
       setNumericHabitValue,
       createHabit,
       updateHabit,
-      archiveHabit,
-      restoreHabit,
+      pauseHabit,
+      resumeHabit,
       deleteHabit,
       reorderHabit,
       applyPresetHabits,

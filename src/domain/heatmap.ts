@@ -1,6 +1,12 @@
 import { makeLogKey, type DateKey, type Habit, type HabitLogEntry } from '../types/habit';
 import { addDays, getWeekday, parseDateKey } from '../utils/dates';
-import { getCompletionRatio, isHabitCompletedOn, isHabitScheduledOn } from './streaks';
+import {
+  getCompletionRatio,
+  isHabitActiveOn,
+  isHabitCompletedOn,
+  isHabitPausedOn,
+  isHabitScheduledOn,
+} from './streaks';
 
 export type HeatmapLevel = 0 | 1 | 2 | 3 | 4;
 
@@ -14,6 +20,7 @@ export interface HeatmapCell {
   completed: boolean;
   isFuture: boolean;
   isBeforeCreation: boolean;
+  isPaused: boolean;
   isBonus: boolean;
   scheduledCount?: number;
   completedCount?: number;
@@ -97,6 +104,24 @@ export function buildHabitHeatmap(
         completed: false,
         isFuture: true,
         isBeforeCreation: false,
+        isPaused: false,
+        isBonus: false,
+      };
+    }
+
+    const isPaused = !isBeforeCreation && value <= 0 && isHabitPausedOn(habit, date);
+    if (isPaused) {
+      return {
+        date,
+        level: 0,
+        ratio: 0,
+        value: 0,
+        target,
+        scheduled,
+        completed: false,
+        isFuture: false,
+        isBeforeCreation: false,
+        isPaused: true,
         isBonus: false,
       };
     }
@@ -115,6 +140,7 @@ export function buildHabitHeatmap(
       completed,
       isFuture: false,
       isBeforeCreation,
+      isPaused: false,
       isBonus: !scheduled && completed,
     };
   });
@@ -126,11 +152,21 @@ export function buildOverallHeatmap(
   endDateKey: DateKey,
   weeks = 20,
 ): HeatmapWeek[] {
-  const activeHabits = habits.filter((h) => !h.archived);
+  let earliestDate: DateKey | null = null;
+  for (const h of habits) {
+    if (earliestDate === null || h.createdAt < earliestDate) {
+      earliestDate = h.createdAt;
+    }
+  }
+  for (const entry of Object.values(logs)) {
+    if (entry.value > 0 && (earliestDate === null || entry.date < earliestDate)) {
+      earliestDate = entry.date;
+    }
+  }
 
   return buildWeekColumns(endDateKey, weeks, (date) => {
     const isFuture = date > endDateKey;
-    if (isFuture || activeHabits.length === 0) {
+    if (isFuture || habits.length === 0) {
       return {
         date,
         level: 0,
@@ -140,17 +176,19 @@ export function buildOverallHeatmap(
         scheduled: false,
         completed: false,
         isFuture,
-        isBeforeCreation: activeHabits.length === 0,
+        isBeforeCreation: habits.length === 0,
+        isPaused: false,
         isBonus: false,
         scheduledCount: 0,
         completedCount: 0,
       };
     }
 
-    const relevant = activeHabits.filter(
-      (h) => h.createdAt <= date || Boolean(logs[makeLogKey(h.id, date)]),
+    const relevant = habits.filter((h) =>
+      isHabitActiveOn(h, date, logs[makeLogKey(h.id, date)]),
     );
     if (relevant.length === 0) {
+      const isBeforeCreation = earliestDate === null || date < earliestDate;
       return {
         date,
         level: 0,
@@ -160,7 +198,8 @@ export function buildOverallHeatmap(
         scheduled: false,
         completed: false,
         isFuture: false,
-        isBeforeCreation: true,
+        isBeforeCreation,
+        isPaused: !isBeforeCreation,
         isBonus: false,
         scheduledCount: 0,
         completedCount: 0,
@@ -188,6 +227,7 @@ export function buildOverallHeatmap(
         completed: allDone,
         isFuture: false,
         isBeforeCreation: false,
+        isPaused: false,
         isBonus: false,
         scheduledCount: scheduled.length,
         completedCount,
@@ -211,6 +251,7 @@ export function buildOverallHeatmap(
       completed: bonusCompletions > 0,
       isFuture: false,
       isBeforeCreation: false,
+      isPaused: false,
       isBonus: bonusCompletions > 0,
       scheduledCount: 0,
       completedCount: bonusCompletions,

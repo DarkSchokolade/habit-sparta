@@ -36,7 +36,8 @@
 ### Storage, Backup, PWA & Deployment
 - [x] `HabitStorageRepository` abstraction + `LocalStorageHabitRepository` (`habit-sparta:v1`)
 - [x] Validated JSON backup Export (`habit-sparta-backup-YYYY-MM-DD.json`) and Import with summary preview
-- [x] Library management (`SettingsView`): reorder active habits, archive/restore, permanent delete, reset data
+- [x] Library management (`SettingsView`): reorder active habits, 1-tap pause/resume, clickable paused habits, 2-step permanent delete, reset data
+- [x] Habit lifecycle (`Pause` / `Resume` / 2-step `Delete`) preserving historical heatmaps, totals, badges, and paused-gap adherence math across Today, Progress, Detail Sheet, Library, and Edit modal
 - [x] Installable PWA manifest + Workbox offline precaching scoped to `/habit-sparta/`
 - [x] GitHub Pages automated deployment workflow (`.github/workflows/deploy.yml`)
 

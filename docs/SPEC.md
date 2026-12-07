@@ -42,10 +42,15 @@ This document is the source of truth for **what Habit Sparta does**, **how domai
   - `currentStreak` walks backward from `todayKey` to `effectiveStart` across **scheduled days only**.
   - **Pending Today rule:** If `todayKey` is scheduled and not yet completed, `currentStreak` is **not** reset to `0`; it preserves the unbroken streak through the previous scheduled day until midnight.
   - `bestStreak` is the longest consecutive run of completed scheduled days from `effectiveStart` through `todayKey`.
+- **Pause & resume rules (`archived`, `pausedPeriods`):**
+  - Pausing removes a habit from the active daily checklist without erasing logs, heatmaps, `bestStreak`, `totalCompletions`, or unlocked badges.
+  - Each pause records a half-open `[start, end)` `PausedPeriod` (`start` is `todayKey + 1` if already completed today, otherwise `todayKey`; `end` is `todayKey` when resumed on a later day, or omitted while paused). Same-day pause + resume (or resuming before `start`) cancels the period with zero paused days.
+  - While paused (`archived === true`), `currentStreak` is `0`. Resuming after skipping at least one scheduled paused day starts `currentStreak` fresh at `0` (and paused gaps do not bridge `bestStreak` runs).
+  - Unlogged paused days are excluded from `scheduledDays30d` so pausing never penalizes `adherence30d`.
 - **Off-days & bonus completions:**
   - Unscheduled days on `custom_days` schedules never break a streak.
   - Completing a habit on an unscheduled off-day counts toward `totalCompletions` and lights up the heatmap as an off-day bonus (`isBonus`), without inflating scheduled streak length.
-- **30-day adherence (`adherence30d`):** Percentage of scheduled days completed within `[max(effectiveStart, todayKey - 29), todayKey]`, rounded to an integer (`0` if `scheduledDays30d === 0`).
+- **30-day adherence (`adherence30d`):** Percentage of active scheduled days completed within `[max(effectiveStart, todayKey - 29), todayKey]`, rounded to an integer (`0` if `scheduledDays30d === 0`).
 
 ### 2.4 Permanent Milestone Badges
 - Fixed milestone tiers (`MILESTONES`):
@@ -66,8 +71,8 @@ This document is the source of truth for **what Habit Sparta does**, **how domai
   - `2`: `33%` to `< 66%`
   - `3`: `66%` to `< 100%`
   - `4`: `>= 100%` or completed
-- `isFuture` cells (`date > endDateKey`) and unlogged `isBeforeCreation` cells (`date < habit.createdAt`) are flagged for dimmed rendering.
-- **Overall heatmap:** For each day, averages completion ratios across active habits that existed by that date and are scheduled that day. If no active habits are scheduled, any completed habit counts as a bonus (`level: 2`).
+- `isFuture` cells (`date > endDateKey`), unlogged `isBeforeCreation` cells (`date < habit.createdAt`), and unlogged `isPaused` cells (`isHabitPausedOn(habit, date)`) are flagged for distinct dimmed rendering.
+- **Overall heatmap:** For each day, averages completion ratios across habits that existed by that date, were not paused on that date (unless logged on that date), and are scheduled that day. Historical active days of currently paused habits remain preserved; if all existing habits were paused on a day with no logs, the cell is flagged `isPaused`. If no active habits are scheduled, any completed habit counts as a bonus (`level: 2`).
 
 ---
 
@@ -102,6 +107,11 @@ export type HabitTarget =
   | { kind: 'boolean' }
   | { kind: 'numeric'; target: number; unit: string; step: number };
 
+export interface PausedPeriod {
+  start: DateKey; // Inclusive local pause start
+  end?: DateKey;  // Exclusive local resume date; omitted while paused
+}
+
 export interface Habit {
   id: string;
   name: string;
@@ -110,7 +120,8 @@ export interface Habit {
   schedule: HabitSchedule;
   target: HabitTarget;
   createdAt: DateKey;
-  archived: boolean;
+  archived: boolean; // True while habit is paused (retained for schemaVersion: 1 compatibility)
+  pausedPeriods?: PausedPeriod[];
   order: number;
   updatedAt: string; // ISO timestamp
 }
@@ -134,8 +145,8 @@ export interface AppDataSnapshot {
 - **Export:** Downloads `habit-sparta-backup-YYYY-MM-DD.json` containing the full `AppDataSnapshot`.
 - **Import (`parseAndValidateImportJson`):**
   - Requires valid JSON object with `schemaVersion === 1`, `habits` array, and `logs` object.
-  - Rejects duplicate habit IDs, invalid schedules (e.g., empty `custom_days`), non-positive numeric targets, invalid `DateKey` values, or negative/non-finite log values.
-  - Normalizes missing `step` values via `suggestNumericStep(target)`, strips zero-value logs and orphaned logs referencing unknown `habitId`s, and sorts habits by `order`.
+  - Rejects duplicate habit IDs, invalid schedules (e.g., empty `custom_days`), non-positive numeric targets, invalid `DateKey` values, malformed `pausedPeriods` (`end <= start` or invalid dates), or negative/non-finite log values.
+  - Normalizes missing `step` values via `suggestNumericStep(target)`, reconciles legacy `archived: true` backups lacking `pausedPeriods`, strips zero-value logs and orphaned logs referencing unknown `habitId`s, and sorts habits by `order`.
   - Returns an `ImportSummary` preview before replacing local state.
 
 ---
@@ -144,17 +155,18 @@ export interface AppDataSnapshot {
 
 - **Navigation (`BottomNav`):** 3 tabs (`Today`, `Progress`, `Library`) + sticky header `New` button and quick `Today` jump when viewing a past date.
 - **Today (`TodayView`):**
-  - Empty state: **Create Your First Habit** card + **1-Tap Starter Presets** (`10k Daily Steps`, `Hydrate`, `Strength Training`, `Deep Reading`, `No Added Sugar`) + `Load Pack (4)`.
-  - Active state: 7-day `DateStrip` (with week paging and completion indicator dots), `DailyProgressCard` SVG ring, scheduled `HabitCard` list, and collapsible `Off-day habits` section.
+  - Empty state (`0` total habits): **Create Your First Habit** card + **1-Tap Starter Presets** (`10k Daily Steps`, `Hydrate`, `Strength Training`, `Deep Reading`, `No Added Sugar`) + `Load Pack (4)`.
+  - All-paused state (`0` active habits, `>= 1` paused habits): **All habits are paused** card with 1-tap **Resume** actions plus **Create Custom Habit**.
+  - Active state: 7-day `DateStrip` (with week paging and historically accurate completion indicator dots), `DailyProgressCard` SVG ring, scheduled `HabitCard` list, and collapsible `Off-day habits` section.
   - Unified `HabitCard`: shared minimal row height, left color accent bar, subtitle streak badge, `3px` bottom progress bar. Binary cards have a single `44×44px` check toggle; numeric cards have a `- | value | +` stepper that expands an inline precision tray (range slider, `inputMode="numeric"` exact input, `±step`, `Hit <target>` / `Reset`).
 - **Progress (`ProgressView` + `HabitDetailSheet`):**
-  - Summary stat grid (`Top Active Streak`, `30d Consistency`, `Total Check-ins`, `Badges Unlocked`).
-  - 24-week Overall Consistency Heatmap with tap-to-inspect cell readout (no hover-only dependency on mobile).
-  - Per-habit breakdown rows opening `HabitDetailSheet` (4 stat tiles, 24-week per-habit heatmap, 6-badge `MilestoneGrid`, quick Edit button).
+  - Summary stat grid (`Top Active Streak` across active habits; `30d Consistency`, `Total Check-ins`, and `Badges Unlocked` preserving paused habit history).
+  - 24-week Overall Consistency Heatmap preserving historical active days of paused habits, with tap-to-inspect cell readout (no hover-only dependency on mobile).
+  - Per-habit breakdown rows for active habits plus a collapsible **Paused Habits** section below (auto-expanded when no active habits exist), each opening `HabitDetailSheet` (4 stat tiles, 24-week per-habit heatmap with `Paused` state, 6-badge `MilestoneGrid`, quick **Edit**, **Pause** / **Resume**, and 2-step **Delete**).
 - **Library (`SettingsView`):**
-  - Reorder active habits, edit/restore/delete archived habits, add starter presets (deduplicated by active habit name), Export/Import JSON backup, PWA install instructions, and double-confirmed Clear Local Data.
+  - Reorder active habits, 1-tap **Pause** on active rows, clickable **Paused Habits** rows opening `HabitDetailSheet` alongside **Resume** and 2-step **Delete**, add starter presets (resuming matching paused habits or deduplicating active names), Export/Import JSON backup, PWA install instructions, and double-confirmed Clear Local Data.
 - **Habit Modal (`HabitFormModal`):**
-  - Create or edit name, Lucide icon / custom emoji, accent color, schedule (`Every day` vs `Custom days`), goal type (`Check-in` vs `Numeric Target` with target/unit/step + unit-only quick preset chips that prefill realistic `target`, `unit`, and `step` defaults while remaining editable), plus Archive and double-confirmed Delete in edit mode.
+  - Create or edit name, Lucide icon / custom emoji, accent color, schedule (`Every day` vs `Custom days`), goal type (`Check-in` vs `Numeric Target` with target/unit/step + unit-only quick preset chips that prefill realistic `target`, `unit`, and `step` defaults while remaining editable), plus **Pause** (or **Resume** if paused) and 2-step **Delete** with permanent data-loss warning in edit mode.
 
 ---
 

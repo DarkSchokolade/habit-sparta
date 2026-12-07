@@ -51,6 +51,7 @@ export function ConsistencyHeatmap({
     if (cell.isFuture) return 'Upcoming';
     if (cell.isBeforeCreation) return 'Before tracking started';
     if (mode === 'overall') {
+      if (cell.isPaused) return 'All habits paused';
       if ((cell.scheduledCount ?? 0) === 0) {
         return cell.isBonus
           ? `${cell.completedCount ?? 1} bonus habit completed`
@@ -58,6 +59,7 @@ export function ConsistencyHeatmap({
       }
       return `${cell.completedCount ?? 0} of ${cell.scheduledCount ?? 0} scheduled completed`;
     }
+    if (cell.isPaused) return 'Paused';
     if (cell.target > 1) {
       const base = `${formatExactNumber(cell.value)} / ${formatExactNumber(cell.target)} ${unitLabel}`;
       return cell.isBonus ? `${base} (Bonus off-day)` : base;
@@ -96,11 +98,13 @@ export function ConsistencyHeatmap({
                 <div className="grid grid-rows-7 gap-[3px]">
                   {week.cells.map((cell) => {
                     const isSelected = selectedCell?.date === cell.date;
-                    const bg = getHeatmapCellColor(
-                      color.rgb,
-                      cell.level,
-                      cell.isFuture,
-                    );
+                    const bg = cell.isPaused
+                      ? 'rgba(255, 255, 255, 0.025)'
+                      : getHeatmapCellColor(
+                          color.rgb,
+                          cell.level,
+                          cell.isFuture,
+                        );
                     return (
                       <button
                         key={cell.date}
@@ -112,7 +116,9 @@ export function ConsistencyHeatmap({
                         className={`h-3.5 w-3.5 rounded-[3px] transition-transform focus:outline-none ${
                           cell.isFuture
                             ? 'cursor-default opacity-40'
-                            : 'cursor-pointer hover:scale-110'
+                            : cell.isPaused
+                              ? 'cursor-pointer border border-dashed border-white/15 hover:scale-110'
+                              : 'cursor-pointer hover:scale-110'
                         } ${isSelected ? 'ring-1.5 ring-white' : ''}`}
                       />
                     );

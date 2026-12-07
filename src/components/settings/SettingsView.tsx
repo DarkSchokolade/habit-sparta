@@ -1,11 +1,12 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import {
-  ArchiveRestore,
   ArrowDown,
   ArrowUp,
   Check,
   Download,
+  Pause,
   Pencil,
+  Play,
   Plus,
   RotateCcw,
   Smartphone,
@@ -23,14 +24,17 @@ import { getHabitColor } from '../../utils/colors';
 import { formatCompactNumber } from '../../utils/numbers';
 import { STARTER_PRESETS } from '../../utils/presets';
 import { HabitIcon } from '../common/HabitIcon';
+import { DeleteConfirmPanel } from '../habits/DeleteConfirmPanel';
 
 export function SettingsView() {
   const {
     activeHabits,
-    archivedHabits,
+    pausedHabits,
     reorderHabit,
     openEditModal,
-    restoreHabit,
+    setSelectedHabitId,
+    pauseHabit,
+    resumeHabit,
     deleteHabit,
     applyPresetHabits,
     getSnapshot,
@@ -46,8 +50,12 @@ export function SettingsView() {
     text: string;
   } | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const activeNames = new Set(activeHabits.map((h) => h.name.trim().toLowerCase()));
+  const pausedByName = new Map(
+    pausedHabits.map((h) => [h.name.trim().toLowerCase(), h]),
+  );
 
   const handleExport = () => {
     exportSnapshotAsJsonFile(getSnapshot());
@@ -159,6 +167,15 @@ export function SettingsView() {
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => pauseHabit(habit.id)}
+                      aria-label={`Pause ${habit.name}`}
+                      title="Pause habit (keeps history)"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-amber-500/15 hover:text-amber-300"
+                    >
+                      <Pause className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
               );
@@ -176,14 +193,22 @@ export function SettingsView() {
 
         <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
           {STARTER_PRESETS.map((preset) => {
-            const added = activeNames.has(preset.draft.name.trim().toLowerCase());
+            const key = preset.draft.name.trim().toLowerCase();
+            const added = activeNames.has(key);
+            const pausedMatch = !added ? pausedByName.get(key) : undefined;
             const color = getHabitColor(preset.draft.color);
             return (
               <button
                 key={preset.id}
                 type="button"
                 disabled={added}
-                onClick={() => applyPresetHabits([preset])}
+                onClick={() => {
+                  if (pausedMatch) {
+                    resumeHabit(pausedMatch.id);
+                  } else {
+                    applyPresetHabits([preset]);
+                  }
+                }}
                 className="flex items-center justify-between gap-2 rounded-xl border border-white/8 bg-[#18181E] p-3 text-left transition-colors hover:border-white/18 disabled:opacity-50"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -201,13 +226,15 @@ export function SettingsView() {
                       {preset.draft.name}
                     </p>
                     <p className="truncate text-[11px] text-zinc-400">
-                      {preset.tagline}
+                      {pausedMatch ? 'Paused · Tap to resume' : preset.tagline}
                     </p>
                   </div>
                 </div>
 
                 {added ? (
                   <Check className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                ) : pausedMatch ? (
+                  <Play className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
                 ) : (
                   <Plus className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
                 )}
@@ -299,39 +326,88 @@ export function SettingsView() {
         )}
       </section>
 
-      {/* Archived Habits */}
-      {archivedHabits.length > 0 && (
-        <section className="rounded-2xl border border-white/8 bg-[#121216] p-4">
+      {/* Paused Habits */}
+      {pausedHabits.length > 0 && (
+        <section aria-label="Paused habits" className="rounded-2xl border border-white/8 bg-[#121216] p-4">
           <h2 className="text-sm font-semibold text-white">
-            Archived Habits ({archivedHabits.length})
+            Paused Habits ({pausedHabits.length})
           </h2>
+          <p className="mt-0.5 text-xs text-zinc-400">
+            Heatmaps, logs, and milestone badges stay preserved. Tap a habit to inspect progress or resume.
+          </p>
           <div className="mt-3 space-y-2">
-            {archivedHabits.map((habit) => (
-              <div
-                key={habit.id}
-                className="flex items-center justify-between gap-2 rounded-xl border border-white/8 bg-[#18181E] p-2.5"
-              >
-                <span className="truncate text-sm text-zinc-300">{habit.name}</span>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => restoreHabit(habit.id)}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/10 px-2.5 text-xs text-zinc-200 hover:bg-white/8"
-                  >
-                    <ArchiveRestore className="h-3.5 w-3.5" aria-hidden="true" />
-                    Restore
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteHabit(habit.id)}
-                    aria-label={`Delete ${habit.name} permanently`}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-rose-400 hover:bg-rose-500/15"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+            {pausedHabits.map((habit) => {
+              const color = getHabitColor(habit.color);
+              const isConfirming = confirmDeleteId === habit.id;
+              return (
+                <div
+                  key={habit.id}
+                  className="rounded-xl border border-white/8 bg-[#18181E] p-2.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedHabitId(habit.id)}
+                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left group"
+                    >
+                      <div
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg opacity-85"
+                        style={{
+                          backgroundColor: `rgba(${color.rgb}, 0.14)`,
+                          color: color.hex,
+                        }}
+                      >
+                        <HabitIcon icon={habit.icon} className="h-4 w-4" color={color.hex} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-zinc-200 group-hover:text-white">
+                          {habit.name}
+                        </p>
+                        <p className="truncate text-[11px] text-zinc-400">
+                          {formatScheduleLabel(habit.schedule)}
+                          {habit.target.kind === 'numeric'
+                            ? ` · ${formatCompactNumber(habit.target.target)} ${habit.target.unit}`
+                            : ''}
+                        </p>
+                      </div>
+                    </button>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => resumeHabit(habit.id)}
+                        aria-label={`Resume ${habit.name}`}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
+                      >
+                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                        Resume
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmDeleteId((prev) => (prev === habit.id ? null : habit.id))
+                        }
+                        aria-label={`Delete ${habit.name} permanently`}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-rose-400 hover:bg-rose-500/15"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isConfirming && (
+                    <DeleteConfirmPanel
+                      habitName={habit.name}
+                      onConfirm={() => {
+                        deleteHabit(habit.id);
+                        setConfirmDeleteId(null);
+                      }}
+                      onCancel={() => setConfirmDeleteId(null)}
+                    />
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
