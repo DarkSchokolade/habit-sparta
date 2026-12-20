@@ -24,6 +24,7 @@ export function AppShell({ children }: AppShellProps) {
 
   const containerWidth = activeTab === 'progress' ? 'max-w-3xl' : 'max-w-lg';
   const toastColor = milestoneToast ? getHabitColor(milestoneToast.color) : null;
+  const isDevEnvironment = import.meta.env.VITE_APP_ENV === 'dev';
 
   return (
     <div className="min-h-dvh bg-[#09090B] text-[#F4F4F5] flex flex-col">
@@ -36,9 +37,19 @@ export function AppShell({ children }: AppShellProps) {
               <Shield className="h-4.5 w-4.5" aria-hidden="true" />
             </div>
             <div>
-              <h1 className="text-base font-semibold tracking-tight text-white leading-tight">
-                Habit Sparta
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-base font-semibold tracking-tight text-white leading-tight">
+                  Habit Sparta
+                </h1>
+                {isDevEnvironment && (
+                  <span
+                    aria-label="Development environment"
+                    className="rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300 leading-none"
+                  >
+                    DEV
+                  </span>
+                )}
+              </div>
               <p className="text-[11px] text-zinc-500 leading-tight">
                 Build relentless consistency
               </p>

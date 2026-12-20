@@ -39,13 +39,13 @@
 - [x] Validated JSON backup Export (`habit-sparta-backup-YYYY-MM-DD.json`) and Import with summary preview
 - [x] Library management (`SettingsView`): reorder active habits, 1-tap pause/resume, clickable paused habits, 2-step permanent delete, reset data
 - [x] Habit lifecycle (`Pause` / `Resume` / 2-step `Delete`) preserving historical heatmaps, totals, badges, and paused-gap adherence math across Today, Progress, Detail Sheet, Library, and Edit modal
-- [x] Installable PWA manifest + Workbox offline precaching scoped to `/habit-sparta/`
-- [x] GitHub Pages automated deployment workflow (`.github/workflows/deploy.yml`)
+- [x] Installable PWA manifest + Workbox offline precaching scoped to `/habit-sparta/` (with `navigateFallbackDenylist` excluding `/dev/`)
+- [x] GitHub Pages multi-environment deployment via `gh-pages` branch: automatic production deploy on `main` (`.github/workflows/deploy.yml`, preserving `/dev/`) and manual branch-selectable dev preview (`.github/workflows/deploy-dev.yml`) with isolated `habit-sparta:dev:v1` storage, `DEV` header pill, and PWA/service-worker disabled in dev
 
 ### Engineering Starter Kit & Quality Gates
 - [x] Strict TypeScript + ESLint flat config + architecture boundary checks
 - [x] Single `check` script (`typecheck` + `lint` + `test` + `build`)
-- [x] GitHub Actions CI workflow on pull requests and branch pushes
+- [x] GitHub Actions CI workflow on pull requests to `main` (`.github/workflows/ci.yml`, deduplicated from `main` push deploys)
 - [x] Contributor & AI agent docs (`AGENTS.md`, `docs/SPEC.md`, `docs/FEATURES.md`, `README.md`)
 
 ---

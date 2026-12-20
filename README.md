@@ -43,5 +43,7 @@ To keep AI agents, chat sessions, and contributors aligned:
 
 ## CI & Deployment
 
-- **Pull Requests & Branches (`.github/workflows/ci.yml`):** Automatically runs `npm run check` (typecheck, lint, tests, production build).
-- **Main Branch (`.github/workflows/deploy.yml`):** Runs `npm run check` and deploys `dist/` to GitHub Pages.
+- **Pull Requests (`.github/workflows/ci.yml`):** Automatically runs `npm run check` (typecheck, lint, tests, production build) on pull requests targeting `main` (and supports manual `workflow_dispatch`).
+- **Dev Preview (`.github/workflows/deploy-dev.yml`):** Manual `workflow_dispatch` workflow. Pick any branch in GitHub's **Use workflow from** dropdown (or supply the optional `ref` input) to deploy to `https://darkschokolade.github.io/habit-sparta/dev/` on the `gh-pages` branch `/dev/` folder. Optional `skip_checks` runs Vite build only for fast WIP previews. Dev builds isolate `localStorage` (`habit-sparta:dev:v1`), show a `DEV` badge in the header, and disable service worker caching so updates show up immediately.
+- **Production (`.github/workflows/deploy.yml`):** Runs `npm run check` and publishes `dist/` to the root of the `gh-pages` branch (`https://darkschokolade.github.io/habit-sparta/`) whenever code is merged to `main`, preserving `/dev/` untouched.
+- **GitHub Pages setup (one-time):** In **Repo Settings → Pages → Build and deployment → Source**, select **Deploy from a branch** → **`gh-pages`** / **`/ (root)`**.

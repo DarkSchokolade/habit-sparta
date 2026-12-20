@@ -195,4 +195,4 @@ export interface AppDataSnapshot {
 
 - **Celebration Confetti:** Explicitly parked for v1; lightweight CSS/SVG animations (`popCheck`, `toastEnter`, SVG stroke sweep) are used instead.
 - **Cloud Sync & Accounts:** Deferred to v2+. When added, implement a new `HabitStorageRepository` adapter and conflict-resolution rules without coupling UI components to backend SDKs.
-- **PWA Subpath Config:** `vite.config.ts` sets `base: '/habit-sparta/'`, `start_url`, `scope`, and Workbox `navigateFallback` for GitHub Pages project hosting.
+- **PWA Subpath & Environment Config:** `vite.config.ts` defaults to `base: '/habit-sparta/'` with matching `start_url`, `scope`, Workbox `navigateFallback`, and `navigateFallbackDenylist` excluding `/dev/` for GitHub Pages production hosting. Dev preview builds pass `VITE_BASE_PATH=/habit-sparta/dev/`, `VITE_APP_ENV=dev`, and `VITE_STORAGE_KEY=habit-sparta:dev:v1` (omitting `VitePWA` entirely so dev never registers a service worker or clears production's origin caches) and isolate dev `localStorage`.

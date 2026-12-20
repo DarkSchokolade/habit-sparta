@@ -500,4 +500,19 @@ describe('Habit Sparta app flows', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText(/create your first habit/i)).toBeInTheDocument();
   });
+
+  it('shows the DEV badge only when VITE_APP_ENV is dev', () => {
+    vi.stubEnv('VITE_APP_ENV', 'production');
+    const { unmount } = render(<App repository={new MemoryRepository()} initialToday="2026-12-05" />);
+    expect(screen.queryByLabelText(/development environment/i)).not.toBeInTheDocument();
+    unmount();
+
+    vi.stubEnv('VITE_APP_ENV', 'dev');
+    try {
+      render(<App repository={new MemoryRepository()} initialToday="2026-12-05" />);
+      expect(screen.getByLabelText(/development environment/i)).toHaveTextContent('DEV');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
