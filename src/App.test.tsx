@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
 import { App } from './App';
 import { createEmptySnapshot } from './storage/localStorageAdapter';
 import type { HabitStorageRepository } from './storage/repository';
@@ -269,5 +270,20 @@ describe('Habit Sparta app flows', () => {
     await user.click(screen.getByRole('button', { name: /deep reading paused · tap to resume/i }));
     expect(screen.queryByText(/paused habits/i)).not.toBeInTheDocument();
     expect(screen.getAllByText('Deep Reading').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('shows the DEV badge only when VITE_APP_ENV is dev', () => {
+    vi.stubEnv('VITE_APP_ENV', 'production');
+    const { unmount } = render(<App repository={new MemoryRepository()} initialToday="2026-12-05" />);
+    expect(screen.queryByLabelText(/development environment/i)).not.toBeInTheDocument();
+    unmount();
+
+    vi.stubEnv('VITE_APP_ENV', 'dev');
+    try {
+      render(<App repository={new MemoryRepository()} initialToday="2026-12-05" />);
+      expect(screen.getByLabelText(/development environment/i)).toHaveTextContent('DEV');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

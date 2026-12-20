@@ -1,4 +1,4 @@
-name: Deploy Habit Sparta to GitHub Pages
+name: Deploy Production to GitHub Pages
 
 on:
   push:
@@ -6,16 +6,18 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
-  group: 'pages'
+  group: 'gh-pages'
   cancel-in-progress: false
 
 jobs:
-  build:
+  deploy:
+    name: Build & Deploy Production
+    environment:
+      name: production
+      url: https://darkschokolade.github.io/habit-sparta/
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -30,21 +32,63 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run quality checks and build bundle
+      - name: Run quality checks and build production bundle
+        env:
+          VITE_BASE_PATH: /habit-sparta/
+          VITE_APP_ENV: production
+          VITE_STORAGE_KEY: habit-sparta:v1
         run: npm run check
 
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: ./dist
+      - name: Publish production bundle to gh-pages root (preserving dev/)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
 
-  deploy:
-    needs: build
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v5
+          GH_PAGES_DIR="${RUNNER_TEMP}/gh-pages"
+          DIST_DIR="${GITHUB_WORKSPACE}/dist"
+          REPO_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w 0)"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+
+          rm -rf "$GH_PAGES_DIR"
+          set +e
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" ls-remote --exit-code --heads "$REPO_URL" gh-pages >/dev/null 2>&1
+          LS_STATUS=$?
+          set -e
+
+          if [ "$LS_STATUS" -eq 0 ]; then
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" clone --branch gh-pages --single-branch --depth 1 "$REPO_URL" "$GH_PAGES_DIR"
+          elif [ "$LS_STATUS" -eq 2 ]; then
+            mkdir -p "$GH_PAGES_DIR"
+            git -C "$GH_PAGES_DIR" init -b gh-pages
+            git -C "$GH_PAGES_DIR" remote add origin "$REPO_URL"
+          else
+            echo "Failed to check remote gh-pages branch (exit code ${LS_STATUS})" >&2
+            exit "$LS_STATUS"
+          fi
+
+          # Replace only production root files; keep existing /dev/ preview untouched.
+          find "$GH_PAGES_DIR" -mindepth 1 -maxdepth 1 ! -name '.git' ! -name 'dev' -exec rm -rf {} +
+          cp -a "${DIST_DIR}/." "${GH_PAGES_DIR}/"
+          touch "${GH_PAGES_DIR}/.nojekyll"
+
+          git -C "$GH_PAGES_DIR" config user.name 'github-actions[bot]'
+          git -C "$GH_PAGES_DIR" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C "$GH_PAGES_DIR" add -A
+
+          if [ -z "$(git -C "$GH_PAGES_DIR" status --porcelain)" ]; then
+            echo "No production asset changes to publish."
+            DEPLOY_STATUS="Unchanged (already up to date)"
+          else
+            git -C "$GH_PAGES_DIR" commit -m "deploy(prod): main (${SHORT_SHA})"
+            git -C "$GH_PAGES_DIR" -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push origin gh-pages
+            DEPLOY_STATUS="Published"
+          fi
+
+          {
+            echo "### Production Deployment"
+            echo "- **URL:** https://darkschokolade.github.io/habit-sparta/"
+            echo "- **Commit:** \`${SHORT_SHA}\`"
+            echo "- **Status:** ${DEPLOY_STATUS}"
+          } >> "$GITHUB_STEP_SUMMARY"

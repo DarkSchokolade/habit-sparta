@@ -1,0 +1,118 @@
+name: Deploy Dev Environment
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Optional branch, tag, or commit SHA (leave blank to use the selected branch above)'
+        required: false
+        default: ''
+        type: string
+      skip_checks:
+        description: 'Skip typecheck, lint, and tests (run Vite build only) for fast WIP previews'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: 'gh-pages'
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & Deploy Dev Preview
+    environment:
+      name: dev
+      url: https://darkschokolade.github.io/habit-sparta/dev/
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run quality checks and build dev bundle
+        if: ${{ !inputs.skip_checks }}
+        env:
+          VITE_BASE_PATH: /habit-sparta/dev/
+          VITE_APP_ENV: dev
+          VITE_STORAGE_KEY: habit-sparta:dev:v1
+        run: npm run check
+
+      - name: Build dev bundle (checks skipped)
+        if: ${{ inputs.skip_checks }}
+        env:
+          VITE_BASE_PATH: /habit-sparta/dev/
+          VITE_APP_ENV: dev
+          VITE_STORAGE_KEY: habit-sparta:dev:v1
+        run: npx vite build
+
+      - name: Publish dev bundle to gh-pages /dev/
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_REF: ${{ inputs.ref || github.ref_name }}
+          CHECKS_SKIPPED: ${{ inputs.skip_checks }}
+        run: |
+          set -euo pipefail
+
+          GH_PAGES_DIR="${RUNNER_TEMP}/gh-pages"
+          DIST_DIR="${GITHUB_WORKSPACE}/dist"
+          REPO_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w 0)"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+
+          rm -rf "$GH_PAGES_DIR"
+          set +e
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" ls-remote --exit-code --heads "$REPO_URL" gh-pages >/dev/null 2>&1
+          LS_STATUS=$?
+          set -e
+
+          if [ "$LS_STATUS" -eq 0 ]; then
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" clone --branch gh-pages --single-branch --depth 1 "$REPO_URL" "$GH_PAGES_DIR"
+          elif [ "$LS_STATUS" -eq 2 ]; then
+            mkdir -p "$GH_PAGES_DIR"
+            git -C "$GH_PAGES_DIR" init -b gh-pages
+            git -C "$GH_PAGES_DIR" remote add origin "$REPO_URL"
+          else
+            echo "Failed to check remote gh-pages branch (exit code ${LS_STATUS})" >&2
+            exit "$LS_STATUS"
+          fi
+
+          # Replace only /dev/; leave production root files untouched.
+          rm -rf "${GH_PAGES_DIR}/dev"
+          mkdir -p "${GH_PAGES_DIR}/dev"
+          cp -a "${DIST_DIR}/." "${GH_PAGES_DIR}/dev/"
+          touch "${GH_PAGES_DIR}/.nojekyll"
+
+          git -C "$GH_PAGES_DIR" config user.name 'github-actions[bot]'
+          git -C "$GH_PAGES_DIR" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C "$GH_PAGES_DIR" add -A
+
+          if [ -z "$(git -C "$GH_PAGES_DIR" status --porcelain)" ]; then
+            echo "No dev asset changes to publish."
+            DEPLOY_STATUS="Unchanged (already up to date)"
+          else
+            git -C "$GH_PAGES_DIR" commit -m "deploy(dev): ${TARGET_REF} (${SHORT_SHA})"
+            git -C "$GH_PAGES_DIR" -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push origin gh-pages
+            DEPLOY_STATUS="Published"
+          fi
+
+          {
+            echo "### Dev Preview Deployment"
+            echo "- **URL:** https://darkschokolade.github.io/habit-sparta/dev/"
+            echo "- **Ref:** \`${TARGET_REF}\` (\`${SHORT_SHA}\`)"
+            echo "- **Checks skipped:** \`${CHECKS_SKIPPED}\`"
+            echo "- **Status:** ${DEPLOY_STATUS}"
+          } >> "$GITHUB_STEP_SUMMARY"

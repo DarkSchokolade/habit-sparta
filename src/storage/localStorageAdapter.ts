@@ -15,7 +15,7 @@ import { getTodayDateKey, isValidDateKey, toDateKey } from '../utils/dates';
 import { clampNonNegativeInt, suggestNumericStep } from '../utils/numbers';
 import type { HabitStorageRepository, ImportValidationResult } from './repository';
 
-export const STORAGE_KEY = 'habit-sparta:v1';
+export const STORAGE_KEY = import.meta.env.VITE_STORAGE_KEY || 'habit-sparta:v1';
 
 export function createEmptySnapshot(): AppDataSnapshot {
   return {
