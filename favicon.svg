@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="sparta-grad" x1="128" y1="88" x2="384" y2="424" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF4D5A" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+    <linearGradient id="shield-bg" x1="96" y1="64" x2="416" y2="448" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#18181D" />
+      <stop offset="100%" stop-color="#0E0E12" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#09090B" />
+  <path
+    d="M256 68L398 118V238C398 331 336 406 256 444C176 406 114 331 114 238V118L256 68Z"
+    fill="url(#shield-bg)"
+    stroke="url(#sparta-grad)"
+    stroke-width="18"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M256 138L320 278H274L256 232L238 278H192L256 138Z"
+    fill="url(#sparta-grad)"
+  />
+  <path
+    d="M196 318H316L256 364L196 318Z"
+    fill="url(#sparta-grad)"
+    fill-opacity="0.9"
+  />
+</svg>

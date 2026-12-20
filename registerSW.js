@@ -1,0 +1,1 @@
+if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/habit-sparta/sw.js', { scope: '/habit-sparta/' })})}
