@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -53,18 +55,21 @@ jobs:
 
           rm -rf "$GH_PAGES_DIR"
           set +e
-          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" ls-remote --exit-code --heads "$REPO_URL" gh-pages >/dev/null 2>&1
+          LS_ERR="$(git -C "$RUNNER_TEMP" -c "http.https://github.com/.extraheader=${AUTH_HEADER}" ls-remote --exit-code --heads "$REPO_URL" gh-pages 2>&1 >/dev/null)"
           LS_STATUS=$?
           set -e
 
           if [ "$LS_STATUS" -eq 0 ]; then
-            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" clone --branch gh-pages --single-branch --depth 1 "$REPO_URL" "$GH_PAGES_DIR"
+            git -C "$RUNNER_TEMP" -c "http.https://github.com/.extraheader=${AUTH_HEADER}" clone --branch gh-pages --single-branch --depth 1 "$REPO_URL" "$GH_PAGES_DIR"
           elif [ "$LS_STATUS" -eq 2 ]; then
             mkdir -p "$GH_PAGES_DIR"
             git -C "$GH_PAGES_DIR" init -b gh-pages
             git -C "$GH_PAGES_DIR" remote add origin "$REPO_URL"
           else
             echo "Failed to check remote gh-pages branch (exit code ${LS_STATUS})" >&2
+            if [ -n "$LS_ERR" ]; then
+              printf '%s\n' "$LS_ERR" >&2
+            fi
             exit "$LS_STATUS"
           fi
 
