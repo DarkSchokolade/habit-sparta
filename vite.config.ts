@@ -16,9 +16,9 @@ function escapeRegExp(value: string): string {
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), 'VITE_');
-  const basePath = normalizeBasePath(process.env.VITE_BASE_PATH ?? env.VITE_BASE_PATH);
-  const appEnv = process.env.VITE_APP_ENV ?? env.VITE_APP_ENV ?? 'production';
+  const env = loadEnv(mode, '.', 'VITE_');
+  const basePath = normalizeBasePath(env.VITE_BASE_PATH);
+  const appEnv = env.VITE_APP_ENV ?? 'production';
   const isDevDeploy = appEnv === 'dev';
   const devSubpathDenylist = new RegExp(`^${escapeRegExp(basePath)}dev(/|$)`);
 
