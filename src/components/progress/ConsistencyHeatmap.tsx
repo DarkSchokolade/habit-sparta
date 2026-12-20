@@ -10,6 +10,7 @@ interface ConsistencyHeatmapProps {
   colorId: HabitColorId;
   mode: 'habit' | 'overall';
   unitLabel?: string;
+  formatStatusOverride?: (cell: HeatmapCell) => string;
 }
 
 const ROW_LABELS = ['', 'M', '', 'W', '', 'F', ''];
@@ -19,6 +20,7 @@ export function ConsistencyHeatmap({
   colorId,
   mode,
   unitLabel = 'units',
+  formatStatusOverride,
 }: ConsistencyHeatmapProps) {
   const color = getHabitColor(colorId);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -48,6 +50,7 @@ export function ConsistencyHeatmap({
   }, [selectedDate, weeks]);
 
   const formatCellStatus = (cell: HeatmapCell): string => {
+    if (formatStatusOverride) return formatStatusOverride(cell);
     if (cell.isFuture) return 'Upcoming';
     if (cell.isBeforeCreation) return 'Before tracking started';
     if (mode === 'overall') {

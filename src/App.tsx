@@ -3,6 +3,8 @@ import { AppShell } from './components/layout/AppShell';
 import { HabitDetailSheet } from './components/progress/HabitDetailSheet';
 import { ProgressView } from './components/progress/ProgressView';
 import { SettingsView } from './components/settings/SettingsView';
+import { SharePreviewModal } from './components/share/SharePreviewModal';
+import { SharedSnapshotModal } from './components/share/SharedSnapshotModal';
 import { TodayView } from './components/today/TodayView';
 import { HabitProvider, useHabits } from './state/HabitContext';
 import type { HabitStorageRepository } from './storage/repository';
@@ -17,6 +19,8 @@ function HabitSpartaContent() {
       {activeTab === 'settings' && <SettingsView />}
       <HabitDetailSheet />
       <HabitFormModal />
+      <SharePreviewModal />
+      <SharedSnapshotModal />
     </AppShell>
   );
 }

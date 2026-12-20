@@ -14,6 +14,7 @@ import {
   isHabitCompletedOn,
   type MilestoneDefinition,
 } from '../domain/streaks';
+import { decodeSharePayload, extractShareTokenFromHash } from '../domain/share';
 import {
   LocalStorageHabitRepository,
   createEmptySnapshot,
@@ -29,6 +30,7 @@ import {
   type HabitLogEntry,
   type PausedPeriod,
 } from '../types/habit';
+import type { ShareSnapshotPayload } from '../types/share';
 import { addDays, getTodayDateKey } from '../utils/dates';
 import { clampNonNegativeInt } from '../utils/numbers';
 import type { HabitPreset } from '../utils/presets';
@@ -202,6 +204,17 @@ function dataReducer(state: DataState, action: DataAction): DataState {
   }
 }
 
+export type ShareModalState =
+  | { scope: 'overall' }
+  | { scope: 'habit'; habitId: string }
+  | null;
+
+export interface FormModalState {
+  open: boolean;
+  editingHabit?: Habit;
+  prefillDraft?: HabitDraft;
+}
+
 interface HabitContextValue {
   habits: Habit[];
   activeHabits: Habit[];
@@ -214,10 +227,18 @@ interface HabitContextValue {
   setActiveTab: (tab: AppTab) => void;
   selectedHabitId: string | null;
   setSelectedHabitId: (id: string | null) => void;
-  formModal: { open: boolean; editingHabit?: Habit } | null;
+  formModal: FormModalState | null;
   openCreateModal: () => void;
+  openCreateModalWithDraft: (draft: HabitDraft) => void;
   openEditModal: (habit: Habit) => void;
   closeFormModal: () => void;
+  shareModal: ShareModalState;
+  openShareOverall: () => void;
+  openShareHabit: (habitId: string) => void;
+  closeShareModal: () => void;
+  incomingShare: ShareSnapshotPayload | null;
+  dismissIncomingShare: () => void;
+  trySharedHabit: (draft: HabitDraft) => void;
   milestoneToast: MilestoneToastData | null;
   dismissMilestoneToast: () => void;
   storageError: string | null;
@@ -260,7 +281,13 @@ export function HabitProvider({
   );
   const [activeTab, setActiveTab] = useState<AppTab>('today');
   const [selectedHabitId, setSelectedHabitId] = useState<string | null>(null);
-  const [formModal, setFormModal] = useState<{ open: boolean; editingHabit?: Habit } | null>(null);
+  const [formModal, setFormModal] = useState<FormModalState | null>(null);
+  const [shareModal, setShareModal] = useState<ShareModalState>(null);
+  const [incomingShare, setIncomingShare] = useState<ShareSnapshotPayload | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const token = extractShareTokenFromHash(window.location.hash);
+    return token ? decodeSharePayload(token) : null;
+  });
   const [milestoneToast, setMilestoneToast] = useState<MilestoneToastData | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
 
@@ -329,6 +356,42 @@ export function HabitProvider({
     const timer = window.setTimeout(() => setMilestoneToast(null), 4200);
     return () => window.clearTimeout(timer);
   }, [milestoneToast]);
+
+  // Listen for incoming #share= URL hash changes
+  useEffect(() => {
+    const handleHashChange = () => {
+      const token = extractShareTokenFromHash(window.location.hash);
+      if (token) {
+        const decoded = decodeSharePayload(token);
+        if (decoded) setIncomingShare(decoded);
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  const clearShareHashFromUrl = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    if (extractShareTokenFromHash(window.location.hash)) {
+      const cleanUrl = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, '', cleanUrl);
+    }
+  }, []);
+
+  const dismissIncomingShare = useCallback(() => {
+    setIncomingShare(null);
+    clearShareHashFromUrl();
+  }, [clearShareHashFromUrl]);
+
+  const trySharedHabit = useCallback(
+    (draft: HabitDraft) => {
+      setIncomingShare(null);
+      clearShareHashFromUrl();
+      setActiveTab('today');
+      setFormModal({ open: true, prefillDraft: draft });
+    },
+    [clearShareHashFromUrl],
+  );
 
   const setSelectedDate = useCallback(
     (date: DateKey) => {
@@ -566,8 +629,17 @@ export function HabitProvider({
       setSelectedHabitId,
       formModal,
       openCreateModal: () => setFormModal({ open: true }),
+      openCreateModalWithDraft: (draft: HabitDraft) =>
+        setFormModal({ open: true, prefillDraft: draft }),
       openEditModal: (habit: Habit) => setFormModal({ open: true, editingHabit: habit }),
       closeFormModal: () => setFormModal(null),
+      shareModal,
+      openShareOverall: () => setShareModal({ scope: 'overall' }),
+      openShareHabit: (habitId: string) => setShareModal({ scope: 'habit', habitId }),
+      closeShareModal: () => setShareModal(null),
+      incomingShare,
+      dismissIncomingShare,
+      trySharedHabit,
       milestoneToast,
       dismissMilestoneToast: () => setMilestoneToast(null),
       storageError,
@@ -596,6 +668,10 @@ export function HabitProvider({
       activeTab,
       selectedHabitId,
       formModal,
+      shareModal,
+      incomingShare,
+      dismissIncomingShare,
+      trySharedHabit,
       milestoneToast,
       storageError,
       toggleBooleanHabit,

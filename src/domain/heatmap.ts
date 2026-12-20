@@ -40,10 +40,10 @@ function ratioToLevel(ratio: number, isFullComplete: boolean): HeatmapLevel {
   return 0;
 }
 
-function buildWeekColumns(
+export function buildWeekColumns(
   endDateKey: DateKey,
   weeks: number,
-  buildCell: (date: DateKey) => HeatmapCell,
+  buildCell: (date: DateKey, index: number) => HeatmapCell,
 ): HeatmapWeek[] {
   const safeWeeks = Math.max(1, weeks);
   const endWeekday = getWeekday(endDateKey);
@@ -52,6 +52,7 @@ function buildWeekColumns(
 
   const columns: HeatmapWeek[] = [];
   let lastLabeledMonth = -1;
+  let cellIndex = 0;
 
   for (let w = 0; w < safeWeeks; w++) {
     const startDate = addDays(gridStart, w * 7);
@@ -60,7 +61,7 @@ function buildWeekColumns(
 
     for (let d = 0; d < 7; d++) {
       const date = addDays(startDate, d);
-      cells.push(buildCell(date));
+      cells.push(buildCell(date, cellIndex++));
 
       const parsed = parseDateKey(date);
       const month = parsed.getMonth();

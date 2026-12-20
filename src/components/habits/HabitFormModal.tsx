@@ -27,10 +27,14 @@ export function HabitFormModal() {
 
   if (!formModal?.open) return null;
 
+  const dialogKey = formModal.editingHabit?.id
+    ?? (formModal.prefillDraft ? `prefill:${formModal.prefillDraft.name}` : 'new');
+
   return (
     <HabitFormDialog
-      key={formModal.editingHabit?.id ?? 'new'}
+      key={dialogKey}
       editingHabit={formModal.editingHabit}
+      prefillDraft={formModal.prefillDraft}
       closeFormModal={closeFormModal}
       createHabit={createHabit}
       updateHabit={updateHabit}
@@ -43,6 +47,7 @@ export function HabitFormModal() {
 
 interface HabitFormDialogProps {
   editingHabit?: Habit;
+  prefillDraft?: HabitDraft;
   closeFormModal: () => void;
   createHabit: (draft: HabitDraft) => Habit;
   updateHabit: (habitId: string, draft: HabitDraft) => void;
@@ -53,6 +58,7 @@ interface HabitFormDialogProps {
 
 function HabitFormDialog({
   editingHabit,
+  prefillDraft,
   closeFormModal,
   createHabit,
   updateHabit,
@@ -60,35 +66,38 @@ function HabitFormDialog({
   resumeHabit,
   deleteHabit,
 }: HabitFormDialogProps) {
-  const [name, setName] = useState(() => editingHabit?.name ?? '');
-  const [icon, setIcon] = useState(() => editingHabit?.icon ?? 'flame');
-  const [color, setColor] = useState<HabitColorId>(() => editingHabit?.color ?? 'crimson');
+  const initialSource = editingHabit ?? prefillDraft;
+  const [name, setName] = useState(() => initialSource?.name ?? '');
+  const [icon, setIcon] = useState(() => initialSource?.icon ?? 'flame');
+  const [color, setColor] = useState<HabitColorId>(() => initialSource?.color ?? 'crimson');
   const [scheduleKind, setScheduleKind] = useState<'daily' | 'custom_days'>(
-    () => editingHabit?.schedule.kind ?? 'daily',
+    () => initialSource?.schedule.kind ?? 'daily',
   );
   const [days, setDays] = useState<Weekday[]>(() =>
-    editingHabit?.schedule.kind === 'custom_days' ? [...editingHabit.schedule.days] : [1, 3, 5],
+    initialSource?.schedule.kind === 'custom_days'
+      ? [...initialSource.schedule.days]
+      : [1, 3, 5],
   );
   const [targetKind, setTargetKind] = useState<'boolean' | 'numeric'>(
-    () => editingHabit?.target.kind ?? 'boolean',
+    () => initialSource?.target.kind ?? 'boolean',
   );
   const [targetText, setTargetText] = useState(() =>
-    editingHabit?.target.kind === 'numeric'
-      ? String(editingHabit.target.target)
+    initialSource?.target.kind === 'numeric'
+      ? String(initialSource.target.target)
       : String(DEFAULT_NUMERIC_PRESET.target),
   );
   const [unit, setUnit] = useState(() =>
-    editingHabit?.target.kind === 'numeric'
-      ? editingHabit.target.unit
+    initialSource?.target.kind === 'numeric'
+      ? initialSource.target.unit
       : DEFAULT_NUMERIC_PRESET.unit,
   );
   const [stepText, setStepText] = useState(() =>
-    editingHabit?.target.kind === 'numeric'
-      ? String(editingHabit.target.step)
+    initialSource?.target.kind === 'numeric'
+      ? String(initialSource.target.step)
       : String(DEFAULT_NUMERIC_PRESET.step),
   );
   const [stepTouched, setStepTouched] = useState(
-    () => editingHabit?.target.kind === 'numeric',
+    () => initialSource?.target.kind === 'numeric',
   );
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Award, Plus, Shield, X } from 'lucide-react';
+import { Award, Plus, Share2, Shield, X } from 'lucide-react';
 import { useHabits } from '../../state/HabitContext';
 import { getHabitColor } from '../../utils/colors';
 import { BottomNav } from './BottomNav';
@@ -16,6 +16,7 @@ export function AppShell({ children }: AppShellProps) {
     todayKey,
     setSelectedDate,
     openCreateModal,
+    openShareHabit,
     milestoneToast,
     dismissMilestoneToast,
     storageError,
@@ -107,14 +108,28 @@ export function AppShell({ children }: AppShellProps) {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={dismissMilestoneToast}
-              aria-label="Dismiss milestone notification"
-              className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/8 hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  openShareHabit(milestoneToast.habitId);
+                  dismissMilestoneToast();
+                }}
+                aria-label={`Share ${milestoneToast.habitName} milestone`}
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-white/15 bg-white/[0.08] px-2.5 text-xs font-semibold text-white hover:bg-white/[0.14] transition-colors"
+              >
+                <Share2 className="h-3.5 w-3.5" style={{ color: toastColor.hex }} aria-hidden="true" />
+                <span>Share</span>
+              </button>
+              <button
+                type="button"
+                onClick={dismissMilestoneToast}
+                aria-label="Dismiss milestone notification"
+                className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/8 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
       )}

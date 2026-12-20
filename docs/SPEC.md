@@ -74,6 +74,23 @@ This document is the source of truth for **what Habit Sparta does**, **how domai
 - `isFuture` cells (`date > endDateKey`), unlogged `isBeforeCreation` cells (`date < habit.createdAt`), and unlogged `isPaused` cells (`isHabitPausedOn(habit, date)`) are flagged for distinct dimmed rendering.
 - **Overall heatmap:** For each day, averages completion ratios across habits that existed by that date, were not paused on that date (unless logged on that date), and are scheduled that day. Historical active days of currently paused habits remain preserved; if all existing habits were paused on a day with no logs, the cell is flagged `isPaused`. If no active habits are scheduled, any completed habit counts as a bonus (`level: 2`).
 
+### 2.6 Progress Sharing & View-Only Snapshots (`src/domain/share.ts`)
+- **Share scopes:**
+  - `overall`: Shares Top Active Streak, 30-day Consistency %, Total Check-ins, Badges Unlocked, and the `12`- or `24`-week Overall Consistency Heatmap (crimson accent). **Privacy-safe by default:** omits individual habit names unless the user toggles **Show habit highlights** (up to 4 active habits with name, color, and current streak).
+  - `habit`: Shares an individual habit's name, icon, accent color, schedule & target summary, Current Streak, Best Streak, 30d Rate, Total Done, `12`- or `24`-week per-habit heatmap, and unlocked milestone badges.
+- **Share Card PNG generation (`9:16` & `1:1`):**
+  - Renders locally on HTML5 Canvas with OLED dark styling (`#09090B` / `#121216`) and per-habit accent glow.
+  - Supports **WhatsApp Status (`9:16`, `1080×1920`)** default and **Square (`1:1`, `1080×1080`)** format toggle, `12w` / `24w` heatmap toggle, optional display name (blank by default, max 24 chars), and a branded footer with Habit Sparta mark, readable URL, and optional low-density QR code encoding `?ref=share` (enabled by default; toggleable off).
+- **Sharing channels:**
+  - **Share Card** uses Web Share API (`navigator.share({ files, text })`) when `navigator.canShare({ files })` is supported so mobile browsers can send the PNG directly to **WhatsApp → My Status** or Stories.
+  - **Download PNG**, **Copy Link** (copies `#share=...` snapshot URL), and **WhatsApp Chat** (`https://wa.me/?text=...`) work across all desktop and mobile browsers, accompanied by a brief mobile Status tip.
+- **View-only `#share=` snapshot contract & app intro:**
+  - Encodes a compact, versioned (`v: 1`) UTF-8 JSON payload (with run-length-encoded heatmap cell states) in the URL hash `#share=<token>`—requiring zero backend and never altering `schemaVersion: 1` `localStorage`. Malformed or invalid payloads are safely ignored.
+  - Opening `#share=` displays a read-only **Shared Progress** modal introducing Habit Sparta (*local-first, zero sign-up, offline PWA*) with interactive cell inspection:
+    - Single-habit shares offer **Try This Habit** (opens `HabitFormModal` prefilled with the shared habit's template so recipients can adjust or save in 1 tap) and **Start My Own Habits** (or **Back to My Habits**).
+    - Overall shares offer **Start My Own Habits** (or **Back to My Habits**).
+    - Dismissing or completing an action clears `#share=` from the URL via `history.replaceState`.
+
 ---
 
 ## 3. Data Schema & Persistence (`schemaVersion: 1`)
@@ -161,12 +178,16 @@ export interface AppDataSnapshot {
   - Unified `HabitCard`: shared minimal row height, left color accent bar, subtitle streak badge, `3px` bottom progress bar. Binary cards have a single `44×44px` check toggle; numeric cards have a `- | value | +` stepper that expands an inline precision tray (range slider, `inputMode="numeric"` exact input, `±step`, `Hit <target>` / `Reset`).
 - **Progress (`ProgressView` + `HabitDetailSheet`):**
   - Summary stat grid (`Top Active Streak` across active habits; `30d Consistency`, `Total Check-ins`, and `Badges Unlocked` preserving paused habit history).
-  - 24-week Overall Consistency Heatmap preserving historical active days of paused habits, with tap-to-inspect cell readout (no hover-only dependency on mobile).
-  - Per-habit breakdown rows for active habits plus a collapsible **Paused Habits** section below (auto-expanded when no active habits exist), each opening `HabitDetailSheet` (4 stat tiles, 24-week per-habit heatmap with `Paused` state, 6-badge `MilestoneGrid`, quick **Edit**, **Pause** / **Resume**, and 2-step **Delete**).
+  - 24-week Overall Consistency Heatmap preserving historical active days of paused habits, with tap-to-inspect cell readout (no hover-only dependency on mobile) and a **Share** button launching `SharePreviewModal` in `overall` mode.
+  - Per-habit breakdown rows for active habits plus a collapsible **Paused Habits** section below (auto-expanded when no active habits exist), each opening `HabitDetailSheet` (4 stat tiles, 24-week per-habit heatmap with `Paused` state, 6-badge `MilestoneGrid`, quick **Share**, **Edit**, **Pause** / **Resume**, and 2-step **Delete**).
 - **Library (`SettingsView`):**
   - Reorder active habits, 1-tap **Pause** on active rows, clickable **Paused Habits** rows opening `HabitDetailSheet` alongside **Resume** and 2-step **Delete**, add starter presets (resuming matching paused habits or deduplicating active names), Export/Import JSON backup, PWA install instructions, and double-confirmed Clear Local Data.
 - **Habit Modal (`HabitFormModal`):**
-  - Create or edit name, Lucide icon / custom emoji, accent color, schedule (`Every day` vs `Custom days`), goal type (`Check-in` vs `Numeric Target` with target/unit/step + unit-only quick preset chips that prefill realistic `target`, `unit`, and `step` defaults while remaining editable), plus **Pause** (or **Resume** if paused) and 2-step **Delete** with permanent data-loss warning in edit mode.
+  - Create (optionally prefilled via `prefillDraft` from **Try This Habit**) or edit name, Lucide icon / custom emoji, accent color, schedule (`Every day` vs `Custom days`), goal type (`Check-in` vs `Numeric Target` with target/unit/step + unit-only quick preset chips that prefill realistic `target`, `unit`, and `step` defaults while remaining editable), plus **Pause** (or **Resume** if paused) and 2-step **Delete** with permanent data-loss warning in edit mode.
+- **Milestone Toast (`AppShell`) & Share Modals (`SharePreviewModal`, `SharedSnapshotModal`):**
+  - `milestoneToast` includes a quick **Share** button opening `SharePreviewModal` for that habit's milestone celebration.
+  - `SharePreviewModal` previews the live Canvas PNG card with `9:16` Status / `1:1` Square, `12w` / `24w` heatmap, optional display name, privacy-safe Overall highlights toggle, QR code toggle, and Share Card / Download PNG / Copy Link / WhatsApp Chat actions.
+  - `SharedSnapshotModal` renders incoming `#share=` URL snapshots read-only with Habit Sparta intro messaging, interactive heatmap cell readout, **Try This Habit** (for single-habit shares), and **Start My Own Habits** / **Back to My Habits**.
 
 ---
 

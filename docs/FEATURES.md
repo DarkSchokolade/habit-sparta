@@ -32,6 +32,7 @@
 - [x] 6 permanent milestone badges (`3d`, `7d`, `14d`, `30d`, `66d`, `100d`) unlocked via `bestStreak` with unlock toast
 - [x] 24-week GitHub-style `ConsistencyHeatmap` (overall + per-habit) with tap-to-inspect date readout and 0–4 intensity legend
 - [x] `HabitDetailSheet` with stat tiles, per-habit heatmap, milestone grid, and quick edit
+- [x] **Progress Sharing & App Intro (WhatsApp Status + `#share=` Preview)** — Client-side PNG heatmap card generator (`9:16` Status & `1:1` Square, `12w`/`24w` heatmap toggle, optional display name, privacy-safe overall highlights toggle, crisp short-URL QR code), Web Share / WhatsApp Status & Download / Copy Link / WhatsApp Chat actions from Progress, Habit Detail, and Milestone Toast, plus view-only `#share=` snapshot modal with **Try This Habit** prefilled onboarding
 
 ### Storage, Backup, PWA & Deployment
 - [x] `HabitStorageRepository` abstraction + `LocalStorageHabitRepository` (`habit-sparta:v1`)
