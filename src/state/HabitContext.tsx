@@ -54,12 +54,76 @@ type DataAction =
   | { type: 'SET_LOG_VALUE'; habitId: string; date: DateKey; value: number; nowIso: string }
   | { type: 'CREATE_HABIT'; habit: Habit }
   | { type: 'CREATE_MANY_HABITS'; habits: Habit[] }
+  | {
+      type: 'IMPORT_SHARED_HABITS';
+      resumeHabitIds: string[];
+      newHabits: Habit[];
+      todayKey: DateKey;
+      nowIso: string;
+    }
   | { type: 'UPDATE_HABIT'; habitId: string; draft: HabitDraft; nowIso: string }
   | { type: 'PAUSE_HABIT'; habitId: string; todayKey: DateKey; nowIso: string }
   | { type: 'RESUME_HABIT'; habitId: string; todayKey: DateKey; nowIso: string }
   | { type: 'DELETE_HABIT'; habitId: string }
   | { type: 'REORDER_HABIT'; habitId: string; direction: 'up' | 'down' }
   | { type: 'RESET_ALL' };
+
+function resumeHabitInList(
+  habits: Habit[],
+  habitId: string,
+  todayKey: DateKey,
+  nowIso: string,
+): Habit[] {
+  return habits.map((h) => {
+    if (h.id !== habitId) return h;
+    const existing = h.pausedPeriods ?? [];
+    const nextPeriods: PausedPeriod[] = [];
+    for (const period of existing) {
+      if (period.end === undefined) {
+        if (todayKey > period.start) {
+          nextPeriods.push({ start: period.start, end: todayKey });
+        }
+      } else {
+        nextPeriods.push(period);
+      }
+    }
+    return {
+      ...h,
+      archived: false,
+      pausedPeriods: nextPeriods.length > 0 ? nextPeriods : undefined,
+      updatedAt: nowIso,
+    };
+  });
+}
+
+function formatImportNoticeToast(added: number, resumed: number, skipped: number): string | null {
+  const habitWord = (n: number) => (n === 1 ? 'habit' : 'habits');
+
+  if (added === 0 && resumed === 0) {
+    if (skipped === 0) return null;
+    return skipped === 1
+      ? 'Selected habit is already on your board'
+      : 'Selected habits are already on your board';
+  }
+  if (resumed === 0 && skipped === 0) {
+    return `Imported ${added} ${habitWord(added)} onto your board`;
+  }
+  if (added === 0 && skipped === 0) {
+    return `Resumed ${resumed} paused ${habitWord(resumed)}`;
+  }
+
+  const parts: string[] = [];
+  if (added > 0) {
+    parts.push(`Added ${added} ${habitWord(added)}`);
+  }
+  if (resumed > 0) {
+    parts.push(
+      added > 0 ? `resumed ${resumed}` : `Resumed ${resumed} paused ${habitWord(resumed)}`,
+    );
+  }
+  const base = parts.join(', ');
+  return skipped > 0 ? `${base} (${skipped} already on board)` : base;
+}
 
 function createId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -105,6 +169,20 @@ function dataReducer(state: DataState, action: DataAction): DataState {
         habits: [...state.habits, ...action.habits].sort((a, b) => a.order - b.order),
       };
 
+    case 'IMPORT_SHARED_HABITS': {
+      let nextHabits = state.habits;
+      for (const habitId of action.resumeHabitIds) {
+        nextHabits = resumeHabitInList(nextHabits, habitId, action.todayKey, action.nowIso);
+      }
+      if (action.newHabits.length > 0) {
+        nextHabits = [...nextHabits, ...action.newHabits];
+      }
+      return {
+        ...state,
+        habits: [...nextHabits].sort((a, b) => a.order - b.order),
+      };
+    }
+
     case 'UPDATE_HABIT':
       return {
         ...state,
@@ -146,26 +224,7 @@ function dataReducer(state: DataState, action: DataAction): DataState {
     case 'RESUME_HABIT':
       return {
         ...state,
-        habits: state.habits.map((h) => {
-          if (h.id !== action.habitId) return h;
-          const existing = h.pausedPeriods ?? [];
-          const nextPeriods: PausedPeriod[] = [];
-          for (const period of existing) {
-            if (period.end === undefined) {
-              if (action.todayKey > period.start) {
-                nextPeriods.push({ start: period.start, end: action.todayKey });
-              }
-            } else {
-              nextPeriods.push(period);
-            }
-          }
-          return {
-            ...h,
-            archived: false,
-            pausedPeriods: nextPeriods.length > 0 ? nextPeriods : undefined,
-            updatedAt: action.nowIso,
-          };
-        }),
+        habits: resumeHabitInList(state.habits, action.habitId, action.todayKey, action.nowIso),
       };
 
     case 'DELETE_HABIT': {
@@ -239,8 +298,15 @@ interface HabitContextValue {
   incomingShare: ShareSnapshotPayload | null;
   dismissIncomingShare: () => void;
   trySharedHabit: (draft: HabitDraft) => void;
+  importSharedHabits: (drafts: HabitDraft[]) => {
+    added: number;
+    resumed: number;
+    skipped: number;
+  };
   milestoneToast: MilestoneToastData | null;
   dismissMilestoneToast: () => void;
+  noticeToast: string | null;
+  dismissNoticeToast: () => void;
   storageError: string | null;
   toggleBooleanHabit: (habitId: string, date?: DateKey) => void;
   incrementNumericHabit: (habitId: string, delta: number, date?: DateKey) => void;
@@ -289,6 +355,7 @@ export function HabitProvider({
     return token ? decodeSharePayload(token) : null;
   });
   const [milestoneToast, setMilestoneToast] = useState<MilestoneToastData | null>(null);
+  const [noticeToast, setNoticeToast] = useState<string | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
 
   const [state, setState] = useState<DataState>(() => {
@@ -357,6 +424,13 @@ export function HabitProvider({
     return () => window.clearTimeout(timer);
   }, [milestoneToast]);
 
+  // Auto-dismiss notice toast after 3.8s
+  useEffect(() => {
+    if (!noticeToast) return;
+    const timer = window.setTimeout(() => setNoticeToast(null), 3800);
+    return () => window.clearTimeout(timer);
+  }, [noticeToast]);
+
   // Listen for incoming #share= URL hash changes
   useEffect(() => {
     const handleHashChange = () => {
@@ -392,6 +466,96 @@ export function HabitProvider({
     },
     [clearShareHashFromUrl],
   );
+
+  const importSharedHabits = useCallback(
+    (drafts: HabitDraft[]): { added: number; resumed: number; skipped: number } => {
+      const existingActive = new Set<string>();
+      const existingPaused = new Map<string, string>();
+      for (const habit of stateRef.current.habits) {
+        const key = habit.name.trim().toLowerCase();
+        if (!habit.archived) {
+          existingActive.add(key);
+        } else if (!existingPaused.has(key)) {
+          existingPaused.set(key, habit.id);
+        }
+      }
+
+      let nextOrder =
+        stateRef.current.habits.reduce((m, h) => Math.max(m, h.order), -1) + 1;
+      const nowIso = new Date().toISOString();
+      const seenNames = new Set<string>();
+      const resumeHabitIds: string[] = [];
+      const newHabits: Habit[] = [];
+      let added = 0;
+      let resumed = 0;
+      let skipped = 0;
+
+      for (const draft of drafts) {
+        const trimmedName = draft.name.trim();
+        const key = trimmedName.toLowerCase();
+        if (!key || seenNames.has(key)) continue;
+        seenNames.add(key);
+
+        if (existingActive.has(key)) {
+          skipped += 1;
+          continue;
+        }
+
+        const pausedId = existingPaused.get(key);
+        if (pausedId !== undefined) {
+          resumeHabitIds.push(pausedId);
+          resumed += 1;
+          continue;
+        }
+
+        newHabits.push({
+          id: createId(),
+          name: trimmedName,
+          icon: draft.icon || 'flame',
+          color: draft.color,
+          schedule:
+            draft.schedule.kind === 'custom_days'
+              ? { kind: 'custom_days', days: [...draft.schedule.days] }
+              : { kind: 'daily' },
+          target:
+            draft.target.kind === 'numeric'
+              ? { ...draft.target }
+              : { kind: 'boolean' },
+          createdAt: todayKey,
+          archived: false,
+          order: nextOrder++,
+          updatedAt: nowIso,
+        });
+        added += 1;
+      }
+
+      if (resumeHabitIds.length > 0 || newHabits.length > 0) {
+        commitAction({
+          type: 'IMPORT_SHARED_HABITS',
+          resumeHabitIds,
+          newHabits,
+          todayKey,
+          nowIso,
+        });
+      }
+
+      setIncomingShare(null);
+      clearShareHashFromUrl();
+      setActiveTab('today');
+
+      const message = formatImportNoticeToast(added, resumed, skipped);
+      if (message) {
+        setNoticeToast(message);
+      }
+
+      return { added, resumed, skipped };
+    },
+    [clearShareHashFromUrl, commitAction, todayKey],
+  );
+
+  const dismissNoticeToast = useCallback(() => {
+    setNoticeToast(null);
+  }, []);
 
   const setSelectedDate = useCallback(
     (date: DateKey) => {
@@ -584,6 +748,7 @@ export function HabitProvider({
       commitAction({ type: 'SET_SNAPSHOT', snapshot });
       setSelectedHabitId(null);
       setMilestoneToast(null);
+      setNoticeToast(null);
     },
     [commitAction],
   );
@@ -592,6 +757,7 @@ export function HabitProvider({
     commitAction({ type: 'RESET_ALL' });
     setSelectedHabitId(null);
     setMilestoneToast(null);
+    setNoticeToast(null);
   }, [commitAction]);
 
   const getSnapshot = useCallback(
@@ -640,8 +806,11 @@ export function HabitProvider({
       incomingShare,
       dismissIncomingShare,
       trySharedHabit,
+      importSharedHabits,
       milestoneToast,
       dismissMilestoneToast: () => setMilestoneToast(null),
+      noticeToast,
+      dismissNoticeToast,
       storageError,
       toggleBooleanHabit,
       incrementNumericHabit,
@@ -672,7 +841,10 @@ export function HabitProvider({
       incomingShare,
       dismissIncomingShare,
       trySharedHabit,
+      importSharedHabits,
       milestoneToast,
+      noticeToast,
+      dismissNoticeToast,
       storageError,
       toggleBooleanHabit,
       incrementNumericHabit,

@@ -32,6 +32,10 @@ export interface ShareHabitHighlight {
   name: string;
   color: HabitColorId;
   currentStreak: number;
+  icon?: string;
+  schedule?: HabitSchedule;
+  target?: HabitTarget;
+  adherence30d?: number;
 }
 
 export interface ShareStatsSummary {
@@ -52,6 +56,7 @@ export interface ShareSnapshotPayload {
   cells: ShareCellCode[];
   habit?: ShareHabitTemplate;
   highlights?: ShareHabitHighlight[];
+  moreHabitsCount?: number;
 }
 
 export interface ShareCardRenderOptions {

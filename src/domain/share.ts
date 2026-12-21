@@ -39,7 +39,7 @@ const MAX_DISPLAY_NAME_LEN = 24;
 const MAX_HABIT_NAME_LEN = 48;
 const MAX_UNIT_LEN = 16;
 const MAX_ICON_LEN = 16;
-const MAX_HIGHLIGHTS = 4;
+export const MAX_SHARED_HABITS = 12;
 const MAX_TOKEN_LEN = 4096;
 
 const CELL_TO_WIRE: Record<ShareCellCode, string> = {
@@ -71,7 +71,9 @@ const WIRE_TO_CELL: Record<string, ShareCellCode> = {
 type WireSchedule = 0 | number[];
 type WireTarget = 0 | [number, string, number];
 type WireHabit = [string, string, string, WireSchedule, WireTarget];
-type WireHighlight = [string, string, number];
+type WireHighlightLegacy = [string, string, number];
+type WireHighlightFull = [string, string, string, WireSchedule, WireTarget, number, number];
+type WireHighlight = WireHighlightLegacy | WireHighlightFull;
 
 interface WireSharePayloadV1 {
   v: 1;
@@ -83,6 +85,28 @@ interface WireSharePayloadV1 {
   c: string;
   h?: WireHabit;
   hl?: WireHighlight[];
+  mc?: number;
+}
+
+export type ImportableShareHabitHighlight = ShareHabitHighlight &
+  Required<Pick<ShareHabitHighlight, 'icon' | 'schedule' | 'target'>>;
+
+function cloneSchedule(schedule: HabitSchedule): HabitSchedule {
+  return schedule.kind === 'daily'
+    ? { kind: 'daily' }
+    : { kind: 'custom_days', days: [...schedule.days] };
+}
+
+function cloneTarget(target: HabitTarget): HabitTarget {
+  return target.kind === 'boolean' ? { kind: 'boolean' } : { ...target };
+}
+
+function encodeWireSchedule(schedule: HabitSchedule): WireSchedule {
+  return schedule.kind === 'daily' ? 0 : [...schedule.days];
+}
+
+function encodeWireTarget(target: HabitTarget): WireTarget {
+  return target.kind === 'boolean' ? 0 : [target.target, target.unit, target.step];
 }
 
 function sanitizeOptionalDisplayName(name?: string): string | undefined {
@@ -212,8 +236,10 @@ export function buildOverallSharePayload(
   const totals = calculateOverallProgressStats(habits, logs, todayKey);
   const weeks = buildOverallHeatmap(habits, logs, todayKey, options.weeks);
 
+  const includeHighlights = options.includeHighlights ?? true;
   let highlights: ShareHabitHighlight[] | undefined;
-  if (options.includeHighlights) {
+  let moreHabitsCount: number | undefined;
+  if (includeHighlights) {
     const activeWithStats = habits
       .filter((h) => !h.archived)
       .map((h) => ({
@@ -224,23 +250,33 @@ export function buildOverallSharePayload(
         if (b.stats.currentStreak !== a.stats.currentStreak) {
           return b.stats.currentStreak - a.stats.currentStreak;
         }
+        if (b.stats.adherence30d !== a.stats.adherence30d) {
+          return b.stats.adherence30d - a.stats.adherence30d;
+        }
         if (b.stats.bestStreak !== a.stats.bestStreak) {
           return b.stats.bestStreak - a.stats.bestStreak;
         }
         return a.habit.order - b.habit.order;
-      })
-      .slice(0, MAX_HIGHLIGHTS);
+      });
 
-    if (activeWithStats.length > 0) {
-      highlights = activeWithStats.map(({ habit, stats }) => ({
+    const included = activeWithStats.slice(0, MAX_SHARED_HABITS);
+    if (included.length > 0) {
+      highlights = included.map(({ habit, stats }) => ({
         name: habit.name.slice(0, MAX_HABIT_NAME_LEN),
+        icon: habit.icon.slice(0, MAX_ICON_LEN) || 'flame',
         color: habit.color,
+        schedule: cloneSchedule(habit.schedule),
+        target: cloneTarget(habit.target),
         currentStreak: stats.currentStreak,
+        adherence30d: stats.adherence30d,
       }));
+    }
+    if (activeWithStats.length > MAX_SHARED_HABITS) {
+      moreHabitsCount = activeWithStats.length - MAX_SHARED_HABITS;
     }
   }
 
-  return {
+  const payload: ShareSnapshotPayload = {
     v: 1,
     scope: 'overall',
     weeks: options.weeks,
@@ -256,6 +292,10 @@ export function buildOverallSharePayload(
     cells: heatmapWeeksToShareCells(weeks),
     highlights,
   };
+  if (moreHabitsCount !== undefined) {
+    payload.moreHabitsCount = moreHabitsCount;
+  }
+  return payload;
 }
 
 export function buildHabitSharePayload(
@@ -390,27 +430,35 @@ export function encodeSharePayload(payload: ShareSnapshotPayload): string {
   if (cleanName) wire.n = cleanName;
 
   if (payload.scope === 'habit' && payload.habit) {
-    const sched: WireSchedule =
-      payload.habit.schedule.kind === 'daily' ? 0 : [...payload.habit.schedule.days];
-    const tgt: WireTarget =
-      payload.habit.target.kind === 'boolean'
-        ? 0
-        : [payload.habit.target.target, payload.habit.target.unit, payload.habit.target.step];
     wire.h = [
       payload.habit.name.slice(0, MAX_HABIT_NAME_LEN),
       payload.habit.icon.slice(0, MAX_ICON_LEN) || 'flame',
       payload.habit.color,
-      sched,
-      tgt,
+      encodeWireSchedule(payload.habit.schedule),
+      encodeWireTarget(payload.habit.target),
     ];
   }
 
   if (payload.scope === 'overall' && payload.highlights && payload.highlights.length > 0) {
-    wire.hl = payload.highlights.slice(0, MAX_HIGHLIGHTS).map((item) => [
-      item.name.slice(0, MAX_HABIT_NAME_LEN),
-      item.color,
-      Math.max(0, Math.round(item.currentStreak)),
-    ]);
+    wire.hl = payload.highlights.slice(0, MAX_SHARED_HABITS).map((item): WireHighlight => {
+      const cleanName = item.name.slice(0, MAX_HABIT_NAME_LEN);
+      const cleanStreak = Math.max(0, Math.round(item.currentStreak));
+      if (isImportableHighlight(item)) {
+        return [
+          cleanName,
+          item.icon.slice(0, MAX_ICON_LEN) || 'flame',
+          item.color,
+          encodeWireSchedule(item.schedule),
+          encodeWireTarget(item.target),
+          cleanStreak,
+          Math.min(100, Math.max(0, Math.round(item.adherence30d ?? 0))),
+        ];
+      }
+      return [cleanName, item.color, cleanStreak];
+    });
+    if (isPositiveInt(payload.moreHabitsCount)) {
+      wire.mc = payload.moreHabitsCount;
+    }
   }
 
   return encodeUtf8Base64Url(JSON.stringify(wire));
@@ -420,13 +468,14 @@ function isNonNegativeInt(val: unknown): val is number {
   return typeof val === 'number' && Number.isInteger(val) && val >= 0;
 }
 
-function parseWireHabit(raw: unknown): ShareHabitTemplate | null {
-  if (!Array.isArray(raw) || raw.length !== 5) return null;
-  const [rawName, rawIcon, rawColor, rawSchedule, rawTarget] = raw as unknown[];
+function isPositiveInt(val: unknown): val is number {
+  return typeof val === 'number' && Number.isInteger(val) && val > 0;
+}
 
-  if (typeof rawName !== 'string' || !rawName.trim()) return null;
-  if (!isValidHabitColor(rawColor)) return null;
-
+function parseScheduleAndTarget(
+  rawSchedule: unknown,
+  rawTarget: unknown,
+): { schedule: HabitSchedule; target: HabitTarget } | null {
   let schedule: HabitSchedule;
   if (rawSchedule === 0) {
     schedule = { kind: 'daily' };
@@ -461,6 +510,19 @@ function parseWireHabit(raw: unknown): ShareHabitTemplate | null {
     return null;
   }
 
+  return { schedule, target };
+}
+
+function parseWireHabit(raw: unknown): ShareHabitTemplate | null {
+  if (!Array.isArray(raw) || raw.length !== 5) return null;
+  const [rawName, rawIcon, rawColor, rawSchedule, rawTarget] = raw as unknown[];
+
+  if (typeof rawName !== 'string' || !rawName.trim()) return null;
+  if (!isValidHabitColor(rawColor)) return null;
+
+  const parsed = parseScheduleAndTarget(rawSchedule, rawTarget);
+  if (!parsed) return null;
+
   return {
     name: rawName.trim().slice(0, MAX_HABIT_NAME_LEN),
     icon:
@@ -468,8 +530,8 @@ function parseWireHabit(raw: unknown): ShareHabitTemplate | null {
         ? rawIcon.trim().slice(0, MAX_ICON_LEN)
         : 'flame',
     color: rawColor,
-    schedule,
-    target,
+    schedule: parsed.schedule,
+    target: parsed.target,
   };
 }
 
@@ -477,17 +539,40 @@ function parseWireHighlights(raw: unknown): ShareHabitHighlight[] | undefined {
   if (raw === undefined) return undefined;
   if (!Array.isArray(raw)) return undefined;
   const parsed: ShareHabitHighlight[] = [];
-  for (const item of raw.slice(0, MAX_HIGHLIGHTS)) {
-    if (!Array.isArray(item) || item.length !== 3) continue;
-    const [name, color, streak] = item as unknown[];
-    if (typeof name !== 'string' || !name.trim()) continue;
-    if (!isValidHabitColor(color)) continue;
-    if (!isNonNegativeInt(streak)) continue;
-    parsed.push({
-      name: name.trim().slice(0, MAX_HABIT_NAME_LEN),
-      color,
-      currentStreak: streak,
-    });
+  for (const item of raw.slice(0, MAX_SHARED_HABITS)) {
+    if (!Array.isArray(item)) continue;
+    if (item.length === 3) {
+      const [name, color, streak] = item as unknown[];
+      if (typeof name !== 'string' || !name.trim()) continue;
+      if (!isValidHabitColor(color)) continue;
+      if (!isNonNegativeInt(streak)) continue;
+      parsed.push({
+        name: name.trim().slice(0, MAX_HABIT_NAME_LEN),
+        color,
+        currentStreak: streak,
+      });
+    } else if (item.length === 7) {
+      const [name, rawIcon, color, rawSchedule, rawTarget, streak, adherence30d] =
+        item as unknown[];
+      if (typeof name !== 'string' || !name.trim()) continue;
+      if (!isValidHabitColor(color)) continue;
+      const schedTarget = parseScheduleAndTarget(rawSchedule, rawTarget);
+      if (!schedTarget) continue;
+      if (!isNonNegativeInt(streak)) continue;
+      if (!isNonNegativeInt(adherence30d) || adherence30d > 100) continue;
+      parsed.push({
+        name: name.trim().slice(0, MAX_HABIT_NAME_LEN),
+        icon:
+          typeof rawIcon === 'string' && rawIcon.trim()
+            ? rawIcon.trim().slice(0, MAX_ICON_LEN)
+            : 'flame',
+        color,
+        schedule: schedTarget.schedule,
+        target: schedTarget.target,
+        currentStreak: streak,
+        adherence30d,
+      });
+    }
   }
   return parsed.length > 0 ? parsed : undefined;
 }
@@ -549,8 +634,12 @@ export function decodeSharePayload(rawInput: string): ShareSnapshotPayload | nul
   const displayName =
     typeof obj.n === 'string' ? sanitizeOptionalDisplayName(obj.n) : undefined;
   const highlights = scope === 'overall' ? parseWireHighlights(obj.hl) : undefined;
+  const moreHabitsCount =
+    scope === 'overall' && highlights !== undefined && isPositiveInt(obj.mc)
+      ? obj.mc
+      : undefined;
 
-  return {
+  const result: ShareSnapshotPayload = {
     v: 1,
     scope,
     weeks: obj.w,
@@ -567,6 +656,21 @@ export function decodeSharePayload(rawInput: string): ShareSnapshotPayload | nul
     habit,
     highlights,
   };
+  if (moreHabitsCount !== undefined) {
+    result.moreHabitsCount = moreHabitsCount;
+  }
+  return result;
+}
+
+export function isImportableHighlight(
+  item: ShareHabitHighlight,
+): item is ImportableShareHabitHighlight {
+  return (
+    item.icon !== undefined &&
+    item.icon.trim().length > 0 &&
+    item.schedule !== undefined &&
+    item.target !== undefined
+  );
 }
 
 export function toHabitDraftFromShareTemplate(template: ShareHabitTemplate): HabitDraft {
@@ -574,15 +678,19 @@ export function toHabitDraftFromShareTemplate(template: ShareHabitTemplate): Hab
     name: template.name,
     icon: template.icon,
     color: template.color,
-    schedule:
-      template.schedule.kind === 'daily'
-        ? { kind: 'daily' }
-        : { kind: 'custom_days', days: [...template.schedule.days] },
-    target:
-      template.target.kind === 'boolean'
-        ? { kind: 'boolean' }
-        : { ...template.target },
+    schedule: cloneSchedule(template.schedule),
+    target: cloneTarget(template.target),
   };
+}
+
+export function highlightToHabitDraft(item: ImportableShareHabitHighlight): HabitDraft {
+  return toHabitDraftFromShareTemplate({
+    name: item.name,
+    icon: item.icon,
+    color: item.color,
+    schedule: item.schedule,
+    target: item.target,
+  });
 }
 
 export function stripUrlSearchAndHash(rawUrl: string): string {
@@ -651,6 +759,17 @@ export function buildShareTextMessage(
         ? `${payload.stats.primaryStreak}-day streak`
         : `${payload.stats.bestStreak}-day best streak`;
     return `${ownerPrefix}${payload.habit.name}: ${streakLabel} (${payload.stats.adherence30d}% 30d consistency) on Habit Sparta! View my heatmap or try this habit: ${shareUrl}`;
+  }
+
+  const highlights = payload.highlights ?? [];
+  if (highlights.length > 0) {
+    const habitCount = highlights.length;
+    const habitLabel = habitCount === 1 ? '1 habit' : `${habitCount} habits`;
+    const hasImportable = highlights.some(isImportableHighlight);
+    const cta = hasImportable
+      ? `View my heatmap & import ${habitCount === 1 ? 'it' : 'them'}:`
+      : 'View my heatmap & start yours:';
+    return `${ownerPrefix}${habitLabel} · ${payload.stats.adherence30d}% 30-day consistency & ${payload.stats.totalCompletions} check-ins on Habit Sparta! ${cta} ${shareUrl}`;
   }
 
   return `${ownerPrefix}${payload.stats.adherence30d}% 30-day consistency & ${payload.stats.totalCompletions} check-ins on Habit Sparta! View my heatmap & start yours: ${shareUrl}`;

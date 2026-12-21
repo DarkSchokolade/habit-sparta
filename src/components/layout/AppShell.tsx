@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Award, Plus, Share2, Shield, X } from 'lucide-react';
+import { Award, CheckCircle2, Plus, Share2, Shield, X } from 'lucide-react';
 import { useHabits } from '../../state/HabitContext';
 import { getHabitColor } from '../../utils/colors';
 import { BottomNav } from './BottomNav';
@@ -19,6 +19,8 @@ export function AppShell({ children }: AppShellProps) {
     openShareHabit,
     milestoneToast,
     dismissMilestoneToast,
+    noticeToast,
+    dismissNoticeToast,
     storageError,
   } = useHabits();
 
@@ -141,6 +143,33 @@ export function AppShell({ children }: AppShellProps) {
                 <X className="h-4 w-4" />
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {!milestoneToast && noticeToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-0 top-16 z-40 mx-auto w-full max-w-md px-4 pointer-events-none"
+        >
+          <div className="animate-toast-enter pointer-events-auto flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-[#121216]/95 px-4 py-3 shadow-2xl backdrop-blur-xl">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
+                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <p className="text-sm font-medium text-white leading-snug">
+                {noticeToast}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={dismissNoticeToast}
+              aria-label="Dismiss notification"
+              className="shrink-0 rounded-lg p-1.5 text-zinc-400 hover:bg-white/8 hover:text-white transition-colors"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
         </div>
       )}

@@ -96,7 +96,7 @@ function SharePreviewDialog({
   const [aspectRatio, setAspectRatio] = useState<ShareAspectRatio>('status');
   const [weeks, setWeeks] = useState<ShareWeeks>(24);
   const [displayName, setDisplayName] = useState('');
-  const [includeHighlights, setIncludeHighlights] = useState(false);
+  const [includeHighlights, setIncludeHighlights] = useState(true);
   const [showQrCode, setShowQrCode] = useState(true);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -240,7 +240,7 @@ function SharePreviewDialog({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-xl max-h-[94dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-white/10 bg-[#121216] p-4 sm:p-5 shadow-2xl space-y-4">
+      <div className="w-full max-w-xl max-h-[94dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-white/10 bg-[#121216] p-4 sm:p-5 shadow-2xl space-y-3.5">
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -264,15 +264,15 @@ function SharePreviewDialog({
         </div>
 
         {/* Live Card Preview */}
-        <div className="rounded-2xl border border-white/8 bg-[#09090B] p-3">
+        <div className="rounded-2xl border border-white/8 bg-[#09090B] p-2.5 sm:p-3">
           <canvas
             ref={canvasRef}
             aria-label="Share card preview"
             className={
               canvasSupported
                 ? aspectRatio === 'status'
-                  ? 'mx-auto h-[300px] sm:h-[340px] w-auto max-w-full rounded-2xl border border-white/10 shadow-xl'
-                  : 'mx-auto h-[250px] sm:h-[290px] w-auto max-w-full rounded-2xl border border-white/10 shadow-xl'
+                  ? 'mx-auto h-[320px] sm:h-[400px] max-h-[48dvh] w-auto max-w-full rounded-2xl border border-white/10 shadow-xl'
+                  : 'mx-auto h-[260px] sm:h-[320px] max-h-[42dvh] w-auto max-w-full rounded-2xl border border-white/10 shadow-xl'
                 : 'hidden'
             }
           />
@@ -288,6 +288,9 @@ function SharePreviewDialog({
               <p className="text-xs text-zinc-400">
                 {aspectRatio === 'status' ? '9:16 Status' : '1:1 Square'} · {payload.weeks} weeks ·{' '}
                 {payload.stats.primaryStreak}d streak · {payload.stats.adherence30d}% 30d
+                {payload.scope === 'overall' && payload.highlights && payload.highlights.length > 0
+                  ? ` · ${payload.highlights.length} ${payload.highlights.length === 1 ? 'habit' : 'habits'}${payload.moreHabitsCount ? ` (+${payload.moreHabitsCount} more)` : ''}`
+                  : ''}
               </p>
             </div>
           )}
@@ -413,7 +416,7 @@ function SharePreviewDialog({
                   style={{ backgroundColor: includeHighlights ? accent.hex : '#71717A' }}
                   aria-hidden="true"
                 />
-                {includeHighlights ? 'Habit Names Visible' : 'Habit Names Hidden'}
+                Show Habits {includeHighlights ? 'On' : 'Off'}
               </button>
             )}
           </div>
