@@ -201,3 +201,49 @@ export function detectNewlyUnlockedMilestone(
   const unlocked = MILESTONES.filter((m) => prevBest < m.days && nextBest >= m.days);
   return unlocked.length > 0 ? unlocked[unlocked.length - 1] : null;
 }
+
+export interface OverallProgressStats {
+  bestCurrent: number;
+  bestEver: number;
+  totalDone: number;
+  totalBadges: number;
+  avgAdherence: number;
+}
+
+/** Computes aggregate progress summary across active and paused habits. */
+export function calculateOverallProgressStats(
+  habits: Habit[],
+  logs: Record<string, HabitLogEntry>,
+  todayKey: DateKey,
+): OverallProgressStats {
+  let bestCurrent = 0;
+  let bestEver = 0;
+  let totalDone = 0;
+  let totalBadges = 0;
+  let adherenceSum = 0;
+  let adherenceCount = 0;
+
+  for (const habit of habits) {
+    const stats = calculateHabitStats(habit, logs, todayKey);
+    if (!habit.archived && stats.currentStreak > bestCurrent) {
+      bestCurrent = stats.currentStreak;
+    }
+    if (stats.bestStreak > bestEver) {
+      bestEver = stats.bestStreak;
+    }
+    totalDone += stats.totalCompletions;
+    totalBadges += getUnlockedMilestones(stats.bestStreak).length;
+    if (stats.scheduledDays30d > 0) {
+      adherenceSum += stats.adherence30d;
+      adherenceCount += 1;
+    }
+  }
+
+  return {
+    bestCurrent,
+    bestEver,
+    totalDone,
+    totalBadges,
+    avgAdherence: adherenceCount > 0 ? Math.round(adherenceSum / adherenceCount) : 0,
+  };
+}

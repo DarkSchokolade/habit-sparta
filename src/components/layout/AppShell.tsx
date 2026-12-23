@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Award, Plus, Shield, X } from 'lucide-react';
+import { Award, CheckCircle2, Plus, Share2, Shield, X } from 'lucide-react';
 import { useHabits } from '../../state/HabitContext';
 import { getHabitColor } from '../../utils/colors';
 import { BottomNav } from './BottomNav';
@@ -16,8 +16,11 @@ export function AppShell({ children }: AppShellProps) {
     todayKey,
     setSelectedDate,
     openCreateModal,
+    openShareHabit,
     milestoneToast,
     dismissMilestoneToast,
+    noticeToast,
+    dismissNoticeToast,
     storageError,
   } = useHabits();
 
@@ -118,13 +121,54 @@ export function AppShell({ children }: AppShellProps) {
                 </p>
               </div>
             </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  openShareHabit(milestoneToast.habitId);
+                  dismissMilestoneToast();
+                }}
+                aria-label={`Share ${milestoneToast.habitName} milestone`}
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-white/15 bg-white/[0.08] px-2.5 text-xs font-semibold text-white hover:bg-white/[0.14] transition-colors"
+              >
+                <Share2 className="h-3.5 w-3.5" style={{ color: toastColor.hex }} aria-hidden="true" />
+                <span>Share</span>
+              </button>
+              <button
+                type="button"
+                onClick={dismissMilestoneToast}
+                aria-label="Dismiss milestone notification"
+                className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/8 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!milestoneToast && noticeToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-0 top-16 z-40 mx-auto w-full max-w-md px-4 pointer-events-none"
+        >
+          <div className="animate-toast-enter pointer-events-auto flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-[#121216]/95 px-4 py-3 shadow-2xl backdrop-blur-xl">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
+                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <p className="text-sm font-medium text-white leading-snug">
+                {noticeToast}
+              </p>
+            </div>
             <button
               type="button"
-              onClick={dismissMilestoneToast}
-              aria-label="Dismiss milestone notification"
-              className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/8 hover:text-white"
+              onClick={dismissNoticeToast}
+              aria-label="Dismiss notification"
+              className="shrink-0 rounded-lg p-1.5 text-zinc-400 hover:bg-white/8 hover:text-white transition-colors"
             >
-              <X className="h-4 w-4" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>

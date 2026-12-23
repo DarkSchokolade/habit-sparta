@@ -6,12 +6,14 @@ import {
   ChevronRight,
   Flame,
   Pause,
+  Share2,
   TrendingUp,
   Trophy,
 } from 'lucide-react';
 import { buildOverallHeatmap } from '../../domain/heatmap';
 import {
   calculateHabitStats,
+  calculateOverallProgressStats,
   formatScheduleLabel,
   getUnlockedMilestones,
 } from '../../domain/streaks';
@@ -30,6 +32,7 @@ export function ProgressView() {
     setSelectedHabitId,
     setActiveTab,
     openCreateModal,
+    openShareOverall,
   } = useHabits();
 
   const [pausedCollapsed, setPausedCollapsed] = useState(false);
@@ -57,36 +60,10 @@ export function ProgressView() {
     [habits, logs, todayKey],
   );
 
-  const totals = useMemo(() => {
-    let bestCurrent = 0;
-    let bestEver = 0;
-    let totalDone = 0;
-    let totalBadges = 0;
-    let adherenceSum = 0;
-    let adherenceCount = 0;
-
-    for (const { stats } of activeSummaries) {
-      if (stats.currentStreak > bestCurrent) bestCurrent = stats.currentStreak;
-    }
-
-    for (const { stats } of [...activeSummaries, ...pausedSummaries]) {
-      if (stats.bestStreak > bestEver) bestEver = stats.bestStreak;
-      totalDone += stats.totalCompletions;
-      totalBadges += getUnlockedMilestones(stats.bestStreak).length;
-      if (stats.scheduledDays30d > 0) {
-        adherenceSum += stats.adherence30d;
-        adherenceCount += 1;
-      }
-    }
-
-    return {
-      bestCurrent,
-      bestEver,
-      totalDone,
-      totalBadges,
-      avgAdherence: adherenceCount > 0 ? Math.round(adherenceSum / adherenceCount) : 0,
-    };
-  }, [activeSummaries, pausedSummaries]);
+  const totals = useMemo(
+    () => calculateOverallProgressStats(habits, logs, todayKey),
+    [habits, logs, todayKey],
+  );
 
   if (habits.length === 0) {
     return (
@@ -170,7 +147,7 @@ export function ProgressView() {
         aria-label="Overall consistency heatmap"
         className="rounded-2xl border border-white/8 bg-[#121216] p-4"
       >
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-white">
               Overall Consistency Heatmap
@@ -179,6 +156,15 @@ export function ProgressView() {
               Combined scheduled habit completion across the last 24 weeks
             </p>
           </div>
+          <button
+            type="button"
+            onClick={openShareOverall}
+            aria-label="Share overall progress"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.05] px-3 text-xs font-semibold text-zinc-200 hover:bg-white/[0.1] hover:text-white transition-colors"
+          >
+            <Share2 className="h-3.5 w-3.5 text-[#FF4D5A]" aria-hidden="true" />
+            <span>Share</span>
+          </button>
         </div>
 
         <ConsistencyHeatmap

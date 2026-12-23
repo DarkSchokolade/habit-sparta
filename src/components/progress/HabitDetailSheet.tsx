@@ -7,6 +7,7 @@ import {
   Pause,
   Pencil,
   Play,
+  Share2,
   Trash2,
   Trophy,
   X,
@@ -30,6 +31,7 @@ export function HabitDetailSheet() {
     selectedHabitId,
     setSelectedHabitId,
     openEditModal,
+    openShareHabit,
     pauseHabit,
     resumeHabit,
     deleteHabit,
@@ -50,6 +52,7 @@ export function HabitDetailSheet() {
       todayKey={todayKey}
       onClose={() => setSelectedHabitId(null)}
       onEdit={() => openEditModal(habit)}
+      onShare={() => openShareHabit(habit.id)}
       onPause={() => pauseHabit(habit.id)}
       onResume={() => resumeHabit(habit.id)}
       onDelete={() => deleteHabit(habit.id)}
@@ -63,6 +66,7 @@ interface HabitDetailContentProps {
   todayKey: DateKey;
   onClose: () => void;
   onEdit: () => void;
+  onShare: () => void;
   onPause: () => void;
   onResume: () => void;
   onDelete: () => void;
@@ -74,6 +78,7 @@ function HabitDetailContent({
   todayKey,
   onClose,
   onEdit,
+  onShare,
   onPause,
   onResume,
   onDelete,
@@ -140,6 +145,15 @@ function HabitDetailContent({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onShare}
+              aria-label={`Share ${habit.name}`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.05] px-3 text-xs font-medium text-zinc-200 hover:bg-white/[0.1]"
+            >
+              <Share2 className="h-3.5 w-3.5" style={{ color: color.hex }} aria-hidden="true" />
+              Share
+            </button>
             <button
               type="button"
               onClick={onEdit}

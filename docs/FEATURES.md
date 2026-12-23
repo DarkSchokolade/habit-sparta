@@ -32,6 +32,7 @@
 - [x] 6 permanent milestone badges (`3d`, `7d`, `14d`, `30d`, `66d`, `100d`) unlocked via `bestStreak` with unlock toast
 - [x] 24-week GitHub-style `ConsistencyHeatmap` (overall + per-habit) with tap-to-inspect date readout and 0–4 intensity legend
 - [x] `HabitDetailSheet` with stat tiles, per-habit heatmap, milestone grid, and quick edit
+- [x] **Progress Sharing & Import All Shared Habits (`#share=` Preview)** — Client-side PNG heatmap card generator (`9:16` Status & `1:1` Square, unified top header + QR banner across both scopes, dynamic mobile-readable font fitting & Canvas illustrations including ring gauges, 7-dot weekday strips, glowing medallions, and privacy shield emblem, bold `2×2` stats on `9:16`, dynamic Activities/Heatmap height allocation for `1–12` habits, `12w`/`24w` heatmap toggle, optional display name, default-on active habits ranked by momentum including off-day habits with **Show Habits On / Off** privacy toggle), Share Card (always shown with PNG fallback) / PNG / Copy Link actions from Progress, Habit Detail, and Milestone Toast, plus compact view-only `#share=` modal with legacy 3-tuple compatibility, pre-selected selective/full import (**Import All / Selected**), paused-habit reactivation, active deduplication, per-row customize, atomic import `noticeToast`, and single-habit **Try This Habit** onboarding
 
 ### Storage, Backup, PWA & Deployment
 - [x] `HabitStorageRepository` abstraction + `LocalStorageHabitRepository` (`habit-sparta:v1`)
