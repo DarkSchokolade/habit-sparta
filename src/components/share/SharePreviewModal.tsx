@@ -3,7 +3,6 @@ import {
   Check,
   Copy,
   Download,
-  MessageCircle,
   QrCode,
   Share2,
   Smartphone,
@@ -28,7 +27,6 @@ import type {
 } from '../../types/share';
 import { getHabitColor } from '../../utils/colors';
 import {
-  buildWhatsAppChatHref,
   copyTextToClipboard,
   sharePngViaWebShare,
   supportsNativeFileShare,
@@ -150,10 +148,6 @@ function SharePreviewDialog({
     () => buildShareTextMessage(payload, shareUrl),
     [payload, shareUrl],
   );
-  const whatsAppChatHref = useMemo(
-    () => buildWhatsAppChatHref(shareCaption),
-    [shareCaption],
-  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -184,7 +178,7 @@ function SharePreviewDialog({
         return;
       }
       triggerPngDownload(blob, buildShareFilename(payload, aspectRatio));
-      setFeedback('PNG downloaded — ready to post on WhatsApp Status.');
+      setFeedback('PNG saved — ready to share to your Status, Stories, or chats.');
     } finally {
       setIsExporting(false);
     }
@@ -211,9 +205,14 @@ function SharePreviewDialog({
       });
       if (outcome === 'shared') {
         setFeedback('Shared card successfully!');
-      } else if (outcome === 'unsupported' || outcome === 'failed') {
+      } else if (outcome === 'unsupported') {
         triggerPngDownload(blob, filename);
-        setFeedback('Saved PNG — pick it in WhatsApp → My Status to post.');
+        setFeedback(
+          'Direct image sharing is unavailable in this browser — PNG saved instead.',
+        );
+      } else if (outcome === 'failed') {
+        triggerPngDownload(blob, filename);
+        setFeedback("Couldn't open the share sheet — PNG saved instead.");
       }
     } finally {
       setIsExporting(false);
@@ -250,7 +249,7 @@ function SharePreviewDialog({
                 : 'Share Progress Card'}
             </h2>
             <p className="text-xs text-zinc-400">
-              Export your heatmap card for WhatsApp Status or send an interactive link
+              Share your heatmap card image or interactive link
             </p>
           </div>
           <button
@@ -271,8 +270,8 @@ function SharePreviewDialog({
             className={
               canvasSupported
                 ? aspectRatio === 'status'
-                  ? 'mx-auto h-[320px] sm:h-[400px] max-h-[48dvh] w-auto max-w-full rounded-2xl border border-white/10 shadow-xl'
-                  : 'mx-auto h-[260px] sm:h-[320px] max-h-[42dvh] w-auto max-w-full rounded-2xl border border-white/10 shadow-xl'
+                  ? 'mx-auto h-[360px] sm:h-[420px] max-h-[54dvh] w-auto max-w-full rounded-2xl border border-white/10 shadow-xl'
+                  : 'mx-auto h-[290px] sm:h-[340px] max-h-[46dvh] w-auto max-w-full rounded-2xl border border-white/10 shadow-xl'
                 : 'hidden'
             }
           />
@@ -424,68 +423,44 @@ function SharePreviewDialog({
 
         {/* Action Bar */}
         <div className="space-y-2 border-t border-white/8 pt-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {canNativeShare ? (
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={() => void handleNativeShare()}
-                className="inline-flex h-11 flex-1 min-w-[140px] items-center justify-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-zinc-950 hover:bg-zinc-200 disabled:opacity-60 transition-colors"
-              >
-                <Share2 className="h-4 w-4" aria-hidden="true" />
-                Share Card
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={() => void handleDownloadPng()}
-                className="inline-flex h-11 flex-1 min-w-[140px] items-center justify-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-zinc-950 hover:bg-zinc-200 disabled:opacity-60 transition-colors"
-              >
-                <Download className="h-4 w-4" aria-hidden="true" />
-                Download PNG
-              </button>
-            )}
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={() => void handleNativeShare()}
+              className="inline-flex h-11 flex-1 min-w-[124px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-white px-3 sm:px-4 text-sm font-semibold text-zinc-950 hover:bg-zinc-200 disabled:opacity-60 transition-colors"
+            >
+              <Share2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Share Card
+            </button>
 
-            {canNativeShare && (
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={() => void handleDownloadPng()}
-                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.05] px-3.5 text-xs font-semibold text-zinc-200 hover:bg-white/[0.1] disabled:opacity-60 transition-colors"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                PNG
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={() => void handleDownloadPng()}
+              className="inline-flex h-11 items-center justify-center gap-1 sm:gap-1.5 rounded-xl border border-white/12 bg-white/[0.05] px-2.5 sm:px-3.5 text-xs font-semibold text-zinc-200 hover:bg-white/[0.1] disabled:opacity-60 transition-colors"
+            >
+              <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              PNG
+            </button>
 
             <button
               type="button"
               onClick={() => void handleCopyLink()}
-              className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.05] px-3.5 text-xs font-semibold text-zinc-200 hover:bg-white/[0.1] transition-colors"
+              className="inline-flex h-11 items-center justify-center gap-1 sm:gap-1.5 rounded-xl border border-white/12 bg-white/[0.05] px-2.5 sm:px-4 text-xs font-semibold text-zinc-200 hover:bg-white/[0.1] transition-colors"
             >
               {copiedLink ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                  <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
                   Copied
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   Copy Link
                 </>
               )}
             </button>
-
-            <a
-              href={whatsAppChatHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-3.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition-colors"
-            >
-              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-              WhatsApp Chat
-            </a>
           </div>
 
           {feedback ? (
@@ -495,8 +470,8 @@ function SharePreviewDialog({
           ) : (
             <p className="text-[11px] text-zinc-500">
               {canNativeShare
-                ? 'Tip: Tap Share Card → WhatsApp → My Status to post your heatmap.'
-                : 'Tip: Download the 9:16 PNG to post on WhatsApp Status, or share the snapshot link in WhatsApp Chat.'}
+                ? 'Tap Share Card to open your device share sheet with the image and link.'
+                : 'Share Card opens your device share sheet where supported, or saves the PNG instead.'}
             </p>
           )}
         </div>

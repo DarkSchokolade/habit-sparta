@@ -89,7 +89,3 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
     return false;
   }
 }
-
-export function buildWhatsAppChatHref(text: string): string {
-  return `https://wa.me/?text=${encodeURIComponent(text)}`;
-}

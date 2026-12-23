@@ -310,6 +310,8 @@ describe('Habit Sparta app flows', () => {
     await user.click(toastShareBtn);
 
     const shareDialog = screen.getByRole('dialog', { name: /share cold shower/i });
+    expect(within(shareDialog).queryByRole('link', { name: /whatsapp/i })).not.toBeInTheDocument();
+    expect(within(shareDialog).queryByRole('button', { name: /whatsapp/i })).not.toBeInTheDocument();
     expect(within(shareDialog).getByRole('button', { name: /status 9:16/i })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -437,6 +439,95 @@ describe('Habit Sparta app flows', () => {
 
     Reflect.deleteProperty(navigator, 'share');
     Reflect.deleteProperty(navigator, 'canShare');
+  });
+
+  it('always renders Share Card when native file share is unavailable and falls back to PNG download', async () => {
+    const user = userEvent.setup();
+    const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+    const createObjectURL = vi.fn(() => 'blob:mock-share-card');
+    const revokeObjectURL = vi.fn();
+
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: createObjectURL,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: revokeObjectURL,
+    });
+
+    const mockCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+      font: '',
+      textAlign: 'left',
+      textBaseline: 'top',
+      globalAlpha: 1,
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      beginPath: vi.fn(),
+      closePath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      arc: vi.fn(),
+      rect: vi.fn(),
+      roundRect: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
+      scale: vi.fn(),
+      setLineDash: vi.fn(),
+      measureText: vi.fn(() => ({ width: 40 })),
+      fillText: vi.fn(),
+      createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+    } as unknown as CanvasRenderingContext2D;
+
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => {
+      cb(new Blob(['png-bytes'], { type: 'image/png' }));
+    });
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    try {
+      render(<App repository={new MemoryRepository()} initialToday="2026-12-05" />);
+      await user.click(screen.getByRole('button', { name: /10k daily steps/i }));
+      await user.click(screen.getByRole('button', { name: /^progress$/i }));
+      await user.click(screen.getByRole('button', { name: /share overall progress/i }));
+
+      const dialog = screen.getByRole('dialog', { name: /share progress card/i });
+      expect(within(dialog).getByRole('button', { name: /^share card$/i })).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: /^png$/i })).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: /copy link/i })).toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: /download png/i })).not.toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole('button', { name: /^share card$/i }));
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+      expect(within(dialog).getByRole('status')).toHaveTextContent(
+        /direct image sharing is unavailable.*png saved/i,
+      );
+    } finally {
+      if (originalCreateObjectURL) {
+        Object.defineProperty(URL, 'createObjectURL', originalCreateObjectURL);
+      } else {
+        Reflect.deleteProperty(URL, 'createObjectURL');
+      }
+      if (originalRevokeObjectURL) {
+        Object.defineProperty(URL, 'revokeObjectURL', originalRevokeObjectURL);
+      } else {
+        Reflect.deleteProperty(URL, 'revokeObjectURL');
+      }
+    }
   });
 
   it('opens view-only SharedSnapshotModal from #share= without altering existing data and prefills Try This Habit', async () => {
